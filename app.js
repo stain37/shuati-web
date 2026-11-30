@@ -478,7 +478,14 @@ function mergeWrite(key, mem, kind) {
   return writeLS(key, out);
 }
 /* 保存统一入口：全部走合并写入 */
-const saveAns = () => mergeWrite(LS.ans, ANS, 'ans');
+/* 作答记录版本号：每存一次 +1。侧栏完成率、统计缓存都靠它判断要不要重算
+   （只看 __TAGS_REV 不够——作答不会改标签，之前会让「已答」一直停在旧值）。 */
+let __ANS_REV = 0;
+const saveAns = () => {
+  __ANS_REV++;
+  try { window.__ANS_REV = __ANS_REV; } catch (e0) {}
+  return mergeWrite(LS.ans, ANS, 'ans');
+};
 const saveFav = () => mergeWrite(LS.fav, FAV, 'fav');
 const saveNotes = () => { const r = mergeWrite(LS.note, NOTES, 'note'); if (typeof bumpHay === 'function') bumpHay(); return r; };
 const saveFix = () => { const r = mergeWrite(LS.fix, FIX, 'fix'); if (typeof bumpHay === 'function') bumpHay(); return r; };
@@ -2049,6 +2056,7 @@ function applyPatches(banks) {
       if (p.explain != null) q.explain = p.explain;
       if (p.group != null) q.group = p.group;
       if (p.groupTitle != null) q.groupTitle = p.groupTitle;
+      if (p.multi != null) q.multi = (p.multi ? 1 : 0);
       q.__patched = 1;
     });
   });
@@ -2192,13 +2200,29 @@ function normalizeQ(q, fallbackId) {
     groupTitle: q.groupTitle ? String(q.groupTitle) : ''
   };
   if (q.tags && q.tags.length) o.tags = q.tags.slice();
+  /* 题型：显式标记（multi=1 多选 / 0 单选）要活下来，否则在「改题目」里把单选改成多选，
+     重新加载后又被「答案只有一个字母」推断回单选。 */
+  if (q.multi != null) {
+    var mv = q.multi;
+    o.multi = (mv === 1 || mv === '1' || mv === true || String(mv).toUpperCase() === 'X') ? 1 : 0;
+  }
+  if (q.type) o.type = String(q.type);
   if (q._srcKey) o._srcKey = q._srcKey;
   return o;
 }
 function i2s() { return Math.random().toString(36).slice(2, 8); }
 
-const qType = (q, ans) => ((ans || q.answer || []).length > 1 ? 'X' : 'A');
-const typeLabel = (q, ans) => ((ans || q.answer || []).length > 1 ? '多选' : '单选');
+/* 单选 / 多选：题库里显式写了 multi（1 多选 / 0 单选）就听它的，
+   没写才按「答案是否多于一个字母」推断 —— 「改题目」里能直接改题型靠的就是它。 */
+function qType(q, ans) {
+  if (q) {
+    var mv = q.multi;
+    if (mv === 1 || mv === '1' || mv === true || String(mv).toUpperCase() === 'X') return 'X';
+    if (mv === 0 || mv === '0' || mv === false || String(mv).toUpperCase() === 'A') return 'A';
+  }
+  return ((ans || (q && q.answer) || []).length > 1 ? 'X' : 'A');
+}
+const typeLabel = (q, ans) => (qType(q, ans) === 'X' ? '多选' : '单选');
 /* ⑥ 题型（ABX）：显式字段优先；否则按结构推断 ——
    X：答案多于一个；B1：有共用题干（配伍题）；A2：题干像病例（患者/男，45 岁）；其余 A1。 */
 function qTypeOf(q) {
@@ -2507,7 +2531,12 @@ function setFix(k, letters) {
     /* 删题时会给 FIX 记过墓碑；7 天内又把这道题（重新导入后）修了答案的话，
        墓碑会把这次写入挡掉，这里主动把墓碑删掉——跟「取消收藏 → 撤销」一个套路 */
     try { if (TOMB && TOMB.fix && TOMB.fix[k]) { delete TOMB.fix[k]; writeLS(TOMB_KEY, TOMB); } } catch (e) {}
-  } else delete FIX[k];
+  } else {
+    /* 删掉这条修正：只 delete 不够 —— mergeWrite 会把「存档里有、内存里没有」的条目当别处新数据
+       合并回来（和作答记录一个坑），所以要记墓碑。 */
+    delete FIX[k];
+    try { if (typeof tombAdd === 'function') tombAdd('fix', k); } catch (e2) {}
+  }
   saveFix();
 }
 /* 按新答案重判这条作答记录：原来是误判为错的，把错次数还回去 */
@@ -4401,6 +4430,7 @@ function updateBankQuestion(bankId, qid, patch) {
     ['stem', 'group', 'groupTitle', 'explain'].forEach(f => { if (patch[f] != null) p[f] = patch[f]; });
     if (Array.isArray(patch.options)) p.options = patch.options.slice();
     if (Array.isArray(patch.answer)) p.answer = patch.answer.slice();
+    if (patch.multi != null) p.multi = (patch.multi ? 1 : 0);
     p.at = Date.now();
     all[k] = p;
     writePatches(all);
@@ -4417,6 +4447,7 @@ function updateBankQuestion(bankId, qid, patch) {
   if (Array.isArray(patch.options)) q.options = patch.options;
   if (Array.isArray(patch.answer)) q.answer = patch.answer;
   if (patch.explain != null) q.explain = patch.explain;
+  if (patch.multi != null) q.multi = (patch.multi ? 1 : 0);
   writeLS(LS.banks, LOCAL);
   invalidateBanks();
   try { if (window.BF && BF.autoSync) BF.autoSync(); } catch (e) {}
@@ -4427,20 +4458,50 @@ window.updateBankQuestion = updateBankQuestion;
 function openQEditor(host, fk, q, target, done) {
   if (!host || !q || !target) return;
   const opts = (q.options || []).slice();
-  const ans = (ansOf(fk, q) || []).slice();
+  /* 勾选值取「题库里的答案」，不取 ansOf —— ansOf 会先给本机修正答案，
+     在「改答案」里修过之后这里勾的其实是修正值，保存到题库后看着像没生效。 */
+  const bankAns = ((q.answer || []) || []).slice();
+  const fixedNow = (typeof hasFix === 'function') && hasFix(fk);
   const letters = 'ABCDEFGHIJKL'.split('');
+  let etype = (qType(q, bankAns) === 'X') ? 'X' : 'A';
+  const ans = bankAns.slice();
   host.innerHTML =
     '<div class="fixbox qeditbox">' +
-    '<div class="small muted">改题库里的这道题（题干 / 选项 / 答案 / 解析）。保存后会写回题库，同步时会一起同步出去。</div>' +
+    '<div class="small muted">改题库里的这道题（题干 / 选项 / 题型 / 答案 / 解析）。保存后写回题库，云同步会一起带出去。</div>' +
+    (fixedNow ? '<div class="small warn">这道题还有一条「本机修正答案」（' + ((fixOf(fk) || []).join('') || '—') + '）：保存这份改动会把它清掉，改成以题库答案为准。</div>' : '') +
     '<label class="small">题干</label><textarea id="qeStem" rows="3" spellcheck="false">' + esc(q.stem || '') + '</textarea>' +
     '<label class="small">选项（每行一个，最多 12 个＝A–L；空行会去掉，字母自动重排）</label>' +
     opts.map((o, i) => '<div class="qe-opt"><span class="k">' + letters[i] + '</span><input data-qeo="' + i + '" value="' + esc(String(o == null ? '' : o)) + '"></div>').join('') +
     '<div class="actions"><button class="btn" id="qeAdd">＋ 加一个选项</button></div>' +
+    '<label class="small">题型</label>' +
+    '<div class="actions qetype"><button type="button" class="btn" id="qeTypeA">单选</button><button type="button" class="btn" id="qeTypeX">多选</button></div>' +
     '<label class="small">正确答案</label>' +
     '<div class="fixrow">' + letters.map(L => '<label class="fixopt' + (ans.indexOf(L) >= 0 ? ' on' : '') + '"><input type="checkbox" data-qea="' + L + '"' + (ans.indexOf(L) >= 0 ? ' checked' : '') + '><span>' + L + '</span></label>').join('') + '</div>' +
     '<label class="small">解析（可留空，留空就回到题库自带解析）</label><textarea id="qeExp" rows="3" spellcheck="false">' + esc(q.explain || '') + '</textarea>' +
     '<div class="actions"><button class="btn primary" id="qeOk">保存改动</button><button class="btn" id="qeCancel">取消</button></div></div>';
-  host.querySelectorAll('.fixopt input').forEach(cb => cb.onchange = () => cb.parentNode.classList.toggle('on', cb.checked));
+  const boxes = () => Array.from(host.querySelectorAll('.fixopt input'));
+  function paintType() {
+    const a = host.querySelector('#qeTypeA'), x = host.querySelector('#qeTypeX');
+    if (a) a.className = 'btn' + (etype === 'A' ? ' primary' : '');
+    if (x) x.className = 'btn' + (etype === 'X' ? ' primary' : '');
+  }
+  paintType();
+  const bA = host.querySelector('#qeTypeA'), bX = host.querySelector('#qeTypeX');
+  if (bA) bA.onclick = () => {
+    etype = 'A'; paintType();
+    /* 切回单选：只留最后勾的那个字母，免得存出「单选却有两个答案」 */
+    const on = boxes().filter(cb => cb.checked);
+    on.slice(0, -1).forEach(cb => { cb.checked = false; cb.parentNode.classList.remove('on'); });
+    toast('已切到单选：只保留最后勾的那个字母', 1600);
+  };
+  if (bX) bX.onclick = () => { etype = 'X'; paintType(); };
+  boxes().forEach(cb => cb.onchange = () => {
+    cb.parentNode.classList.toggle('on', cb.checked);
+    if (etype === 'A' && cb.checked) {
+      /* 单选模式下勾一个就自动取消别的 */
+      boxes().forEach(o => { if (o !== cb && o.checked) { o.checked = false; o.parentNode.classList.remove('on'); } });
+    }
+  });
   const addOpt = host.querySelector('#qeAdd');
   if (addOpt) addOpt.onclick = () => {
     const inputs = host.querySelectorAll('[data-qeo]');
@@ -4455,16 +4516,20 @@ function openQEditor(host, fk, q, target, done) {
   host.querySelector('#qeOk').onclick = () => {
     const stem = host.querySelector('#qeStem').value.trim();
     const options = Array.from(host.querySelectorAll('[data-qeo]')).map(el => el.value.trim()).filter(t => t !== '');
-    const ansL = Array.from(host.querySelectorAll('.fixopt input')).filter(cb => cb.checked).map(cb => cb.dataset.qea)
+    const ansL = boxes().filter(cb => cb.checked).map(cb => cb.dataset.qea)
       .filter((L, i, arr) => arr.indexOf(L) === i && letters.indexOf(L) < options.length);
     const explain = host.querySelector('#qeExp').value;
     if (!stem) { toast('题干不能空'); return; }
     if (!options.length) { toast('至少留一个选项'); return; }
     if (!ansL.length) { toast('至少勾一个正确答案'); return; }
-    const r = updateBankQuestion(target.bankId, target.qid, { stem: stem, options: options, answer: ansL, explain: explain });
+    if (etype === 'A' && ansL.length > 1) { toast('单选只能有一个正确答案，要多个就切成「多选」'); return; }
+    const r = updateBankQuestion(target.bankId, target.qid, { stem: stem, options: options, answer: ansL, explain: explain, multi: etype === 'X' ? 1 : 0 });
     if (!r.ok) { toast(r.reason === 'builtin' ? '内置题库是只读文件，改不了' : '这道题已经不在了'); return; }
+    /* 题库答案改了，本机那条修正答案会盖住它 —— 清掉，不然看着像「改了不生效」 */
+    let cleared = false;
+    try { if (fixedNow && typeof setFix === 'function') { setFix(fk, []); cleared = true; } } catch (e) {}
     host.innerHTML = '';
-    toast('题目已改好', 1600, 'ok');
+    toast(cleared ? '题目已改好（原来的本机修正答案已清掉）' : '题目已改好', 1800, 'ok');
     if (done) done();
   };
 }
@@ -4852,8 +4917,11 @@ function renderQuiz(bankId) {
   if (QZ.subject && subjectCount(bank, QZ.subject) === 0) QZ.subject = '';   /* 只在真的选了科目时扫一次 */
   let pool = poolOf(bank);
   /* 标签题集兜底：虚拟题集的题是现算的，poolOf 里的来源/顺序缓存可能把它算空，
-     但题本身在——直接按题库顺序取全量，避免“有 26 题却显示没有题目”。 */
-  if (!pool.length && bank.virtualTag && bank.questions && bank.questions.length) {
+     但题本身在——直接按题库顺序取全量，避免“有 26 题却显示没有题目”。
+     2026-11-27：**有「题库来源」白名单时不兜底**。否则勾了甲题库、而这个考点只有乙题库的题时，
+     这里会把乙题库的题全放回来 —— 用户看到的就是「来源筛选根本没生效」。0 题交给空态卡片。 */
+  const _keepSrc0 = (function () { try { return srcPick(bank); } catch (e0) { return null; } })();
+  if (!_keepSrc0 && !pool.length && bank.virtualTag && bank.questions && bank.questions.length) {
     pool = bank.questions.slice();
   }
   /* 手机 / iPad 上题库与标签是分批到位的：标签索引可能早建了一次、只认得 1 个标签，
@@ -4863,7 +4931,10 @@ function renderQuiz(bankId) {
     try {
       SCM.tagIndexRebuild();
       const b2 = bankById(bankId);
-      if (b2 && b2.questions && b2.questions.length) pool = b2.questions.slice();
+      if (b2 && b2.questions && b2.questions.length) {
+        /* 重建索引后同样要尊重「题库来源」白名单：否则筛空 -> 这里又把全量塞回来，看着像没筛 */
+        pool = b2.questions.filter(function (q2) { try { return srcMatch(b2, q2); } catch (eF) { return true; } });
+      }
     } catch (eRb) {}
   }
   if (pool.length) renderQuiz._rebuilt = false;
@@ -5097,6 +5168,33 @@ function renderQuiz(bankId) {
       setTimeout(function () { bank._rehydrate = false; renderQuiz(bankId); }, 80);
       return;
     }
+    /* 题集里有题、但被「题库来源」白名单全筛掉：不能只说「换个分类」，
+       要说清本题集有哪些来源、现在勾了谁，并给一键恢复入口（2026-11-27）。 */
+    (function () {
+      var _sp = null;
+      try { _sp = srcPick(bank); } catch (e0) { _sp = null; }
+      var _allQ = (bank.questions || []);
+      if (!_sp || !_allQ.length) return;
+      var _cnt = {}, _x = 0;
+      _allQ.forEach(function (qq) { var nm = srcOf(qq); _cnt[nm] = (_cnt[nm] || 0) + 1; });
+      var _names = Object.keys(_cnt);
+      $('view').innerHTML = '<div class="card"><div class="empty">这一题集里的题都被「题库来源」筛掉了'
+        + '<br><small style="color:#94a3b8">本题集 ' + _allQ.length + ' 题，来源：' + esc(_names.map(function (n) { return n + '(' + _cnt[n] + ')'; }).join(' · '))
+        + '；现在只勾了 ' + esc(_sp.length ? _sp.join(' · ') : '（全不选）') + '</small>'
+        + '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center">'
+        + '<button class="btn primary" id="qzSrcAll">改成全部来源</button>'
+        + (_names.length ? '<button class="btn" id="qzSrcHere">只保留本题集的来源（' + _names.length + ' 个）</button>' : '')
+        + '</div></div></div>';
+      $('stat').textContent = ''; $('bar').style.width = '0%';
+      try { renderChips(bank); } catch (eC) {}
+      var _a = document.getElementById('qzSrcAll');
+      if (_a) _a.onclick = function () { try { srcClear(bank); } catch (e1) {} };
+      var _h = document.getElementById('qzSrcHere');
+      if (_h) _h.onclick = function () { try { srcSet(bank, _names); } catch (e2) {} };
+      _x = 1;
+      window.__srcEmptyShown = 1;
+    })();
+    if (window.__srcEmptyShown) { window.__srcEmptyShown = 0; return; }
     $('view').innerHTML = `<div class="card"><div class="empty">这里暂时没有题目，换个分类看看。<br>`
       + `<small style="color:#94a3b8">n=${_d.s0} → chip=${_d.s1} → subj=${_d.s2} → src=${_d.s3} · filter=${esc(QZ.filter)} · subj=${esc(QZ.subject || 'all')} · rw=${_d.rw}</small><br>`
       + `<small style="color:#94a3b8">tagMode=${_d.tm} · byTag=${_d.byTag} · srcSel=${esc(_d.sel)} · tax=${(function(){try{return curTaxScheme()?'yes':'no'}catch(e){return '?'}})()}${_d.err ? (' · ERR ' + esc(_d.err)) : ''}</small><br>`
@@ -5114,6 +5212,28 @@ function renderQuiz(bankId) {
   /* 合并题集（聚合层）里可能掺进没题目的空行，过滤掉再取当前题，避免读 undefined.id */
   pool = (pool || []).filter(function (q) { return q && q.id != null; });
   if (!pool.length) {
+    /* 题集里有题、但被「题库来源」白名单全筛掉：不能只说「换个分类」，
+       要告诉用户本题集有哪些来源、当前勾了谁，并给一键恢复入口。 */
+    let _sp = null;
+    try { _sp = srcPick(bank); } catch (e0) { _sp = null; }
+    const _allQ = (bank.questions || []);
+    if (_sp && _allQ.length) {
+      const _cnt = {};
+      _allQ.forEach(qq => { const nm = srcOf(qq); _cnt[nm] = (_cnt[nm] || 0) + 1; });
+      const _names = Object.keys(_cnt);
+      view.innerHTML = '<div class="card"><div class="empty">这一题集里的题都被「题库来源」筛掉了'
+        + '<br><small style="color:#94a3b8">本题集 ' + _allQ.length + ' 题，来源：' + esc(_names.map(n => n + '(' + _cnt[n] + ')').join(' · '))
+        + '；现在只勾了 ' + esc(_sp.length ? _sp.join(' · ') : '（全不选）') + '</small>'
+        + '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center">'
+        + '<button class="btn primary" id="qzSrcAll">改成全部来源</button>'
+        + (_names.length ? '<button class="btn" id="qzSrcHere">只保留本题集的来源（' + _names.length + ' 个）</button>' : '')
+        + '</div></div></div>';
+      const _a = document.getElementById('qzSrcAll');
+      if (_a) _a.onclick = function () { try { srcClear(bank); } catch (e1) {} };
+      const _h = document.getElementById('qzSrcHere');
+      if (_h) _h.onclick = function () { try { srcSet(bank, _names); } catch (e2) {} };
+      return;
+    }
     view.innerHTML = '<div class="card"><div class="empty">这里暂时没有题目，换个分类看看。<br><small style="color:#94a3b8">合并题集是空的：这个分类下面的考点都没有匹配到题</small></div></div>';
     return;
   }
@@ -6321,6 +6441,19 @@ function srcSetGlobal(v) { try { localStorage.setItem(LS_SRC_G, v ? '1' : '0'); 
    老版本按本题集分槽存过，那些旧键留着不删，但不再读。 */
 function srcSlot(bank) { return '__all__'; }
 function srcTouch() { try { localStorage.setItem('qbank.qsrc.ts.v1', String(Date.now())); } catch (e) {} }
+/* 当前勾选的题库来源（题库名数组）；null = 没筛。侧栏完成率的分母要靠它，
+   所以做了个全局小接口，免得 side.js 直接去拆 localStorage。 */
+window.srcKeepSel = function () {
+  try {
+    const m = srcStore();
+    const a = m && m['__all__'];
+    return Array.isArray(a) ? a.slice() : null;
+  } catch (e) { return null; }
+};
+/* 来源一变，侧栏的完成率要跟着变 */
+function sideRefreshStat() {
+  try { if (window.SIDE && SIDE.paint) SIDE.paint(); } catch (e) {}
+}
 function srcSelOf(bank) {
   if (!bank || !bank.virtualTag) return null;
   const slot = srcSlot(bank);
@@ -6361,6 +6494,7 @@ function srcSet(bank, list, soft) {
   else m[slot] = keep;                                           /* 空数组保留 = 全不选 */
   writeLS(LS_SRC, m);
   srcTouch();
+  sideRefreshStat();
   QZ.srcTag = slot;
   QZ.srcSel = (all.length && keep.length >= all.length) ? null : keep;
   if (soft) {
@@ -6392,6 +6526,7 @@ function srcClear(bank) {
   delete m[srcSlot(bank)];
   writeLS(LS_SRC, m);
   srcTouch();
+  sideRefreshStat();
   QZ.srcTag = srcSlot(bank);
   QZ.srcSel = null;
   render();
@@ -6602,8 +6737,11 @@ function poolOf(bank) {
   if (QZ.subject) arr = arr.filter(q => qzHasSubject(bank, q));
   arr = arr.filter(q => srcMatch(bank, q));
   /* 标签题集兜底：题是现算的，拼装链路（随机顺序 / 错题轮 / 来源缓存）任一残留都会算空；
-     没有任何显式筛选时直接用题库顺序，保证「上一题/下一题」能走。 */
-  if (!arr.length && bank.virtualTag && bank.questions && bank.questions.length
+     没有任何显式筛选时直接用题库顺序，保证「上一题/下一题」能走。
+     2026-11-27：**有来源白名单时不兜底**——否则勾了「甲题库」而这一考点只有乙题库的题，
+     这里会把乙题库的题全放回来，看着就像「来源筛选没生效」。0 题交给空态卡片说明。 */
+  const _keepSrc = (function () { try { return srcPick(bank); } catch (e0) { return null; } })();
+  if (!_keepSrc && !arr.length && bank.virtualTag && bank.questions && bank.questions.length
       && (!QZ.filter || QZ.filter === 'all') && !QZ.subject && !QZ.rw) {
     arr = bank.questions.slice();
   }
@@ -6922,8 +7060,8 @@ function judge(bank, q, sel) {
     setTimeout(() => { try { fbEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { fbEl.scrollIntoView(); } }, 60);
   }
   /* 速刷模式下不叠加 SET.autoNext 那次跳（否则两道跳会连跳两题）—— autoNext 本身的行为没动 */
-  /* 答对立刻走：以前 650ms，等那一口气的时间太长了；留 220ms 让对错反馈闪一下再翻 */
-  if (ok && SET.autoNext && SET.quizMode !== 'speed') setTimeout(() => step(1), 220);
+  /* 答对立刻走：650ms → 220ms → 现在 90ms，只留「对错闪一下」的时间 */
+  if (ok && SET.autoNext && SET.quizMode !== 'speed') setTimeout(() => step(1), 90);
 }
 
 /* 手机端答错后可以「撤销上一次回答」：把上一次判分前的答题记录原样放回去 */

@@ -95,6 +95,17 @@ function mdEscCode(s) {
 }
 /* 代码块：语言名 + 复制按钮 + language class。以前只出 <pre><code>，语言丢了、
    复制要手动选、深浅色下也没样式（对照 AFFiNE 的 code block 手感）。 */
+/* 行首项目符号归一到 Markdown 列表：• · ▪ ◦ ● ○ － – 一律当「- 」；
+   「-文字」中间缺空格也补一个（从 PDF / 微信 / 网页复制出来的条目常见这样）。
+   注意只动行首：正文里的「3-5 天」「收缩压/舒张压」不受影响。 */
+function mdNormBullet(line) {
+  const s0 = String(line == null ? '' : line);
+  let m = s0.match(/^([ \t]*)([\u2022\u00b7\u25aa\u25e6\u25cf\u25cb\uff0d\u2013\u2014])([ \t]*)(\S[\s\S]*)$/);
+  if (m && m[2] !== '\u2014') return m[1] + '- ' + m[4];
+  m = s0.match(/^([ \t]*)([-*+])(?=[^\s\-*\u2022\u00b7])([\s\S]*)$/);
+  if (m) return m[1] + m[2] + ' ' + m[3];
+  return s0;
+}
 const MD_LANG_NAME = { js:'JavaScript', javascript:'JavaScript', ts:'TypeScript', typescript:'TypeScript', jsx:'JSX', tsx:'TSX', py:'Python', python:'Python', java:'Java', c:'C', cpp:'C++', cs:'C#', go:'Go', rs:'Rust', html:'HTML', xml:'XML', css:'CSS', scss:'SCSS', less:'LESS', json:'JSON', yml:'YAML', yaml:'YAML', md:'Markdown', sql:'SQL', sh:'Shell', bash:'Shell', zsh:'Shell', ps:'PowerShell', txt:'文本', text:'文本' };
 function mdFenceHtml(lang, body) {
   const l = String(lang || '').toLowerCase();
@@ -259,6 +270,23 @@ function mdLooksBlocky(s) {
   if (/^[ \t]*```/m.test(s)) return true;
   return false;
 }
+/* 「长得像 Markdown 的短文本」也先转 HTML 再插：**加粗**、*斜体*、~~删除~~、`代码`、
+   [文字](链接)、行首 - 列表 / 1. 编号 / 项目符号。
+   以前这类只当纯文本插，保存时 mdEscText 会把 * 写成 \*、mdEscLineStart 把「- 」写成「\- 」，
+   再渲染回来就原样显示成 * 和 - （用户看到的「粘贴原文留下 * - 」就是这个）。 */
+function mdLooksInlineMd(s) {
+  const t = String(s || '');
+  if (!t) return false;
+  if (/\*\*[^\s*][\s\S]{0,400}?\*\*/.test(t)) return true;
+  if (/(^|[^*\\])\*(?!\s)[^*\n]{1,200}\*(?!\*)/.test(t)) return true;
+  if (/~~[^~\n]{1,200}~~/.test(t)) return true;
+  if (/`[^`\n]{1,200}`/.test(t)) return true;
+  if (/\[[^\]\n]{1,120}\]\((?:https?:|#|\/|data:)[^)\s]{1,400}\)/.test(t)) return true;
+  if (/^[ \t]*[-*+][ \t]*\S/m.test(t)) return true;
+  if (/^[ \t]*\d+[.)][ \t]+\S/m.test(t)) return true;
+  if (/^[ \t]*[\u2022\u00b7\u25aa\u25e6\u25cf\u25cb][ \t]*\S/m.test(t)) return true;
+  return false;
+}
 function mdToHtml(md) {
   if (!md) return '';
   md = mdBareDiagram(md);
@@ -303,6 +331,8 @@ function mdToHtml(md) {
   /* 把行内 code 的占位符还原成 <code>（到这里星号残渣已经清完，code 里的内容不会被误伤） */
   s = s.replace(/\u0004C(\d+)\u0004/g, (m0, i) => '<code>' + (MD_CODES[+i] == null ? '' : MD_CODES[+i]) + '</code>');
   const lines = s.split(/\r?\n/);
+  /* 行首的项目符号（• / · / － / 「-没空格」）先归一成标准列表记号，再走下面的逐行识别 */
+  for (let li0 = 0; li0 < lines.length; li0++) lines[li0] = mdNormBullet(lines[li0]);
   const out = [];
   let list = null;
   const closeList = () => { if (list) { out.push('</' + list + '>'); list = null; } };
@@ -1402,7 +1432,7 @@ function richBind(el, fk) {
     if (!t) return;
     /* 2026-11-03：整块 Markdown（表格 / 标题 / 列表…）先转 HTML 再插 ——
        显示态当场就是表格，保存时 mdFromHtml 又能原样写回 Markdown。 */
-    if (mdLooksBlocky(t)) {
+    if (mdLooksBlocky(t) || mdLooksInlineMd(t)) {
       const html = mdToHtml(t);
       undoSnap(el, true);                       // 先给「粘之前」留一步撤销
       /* 不用 execCommand('insertHTML')：无头/未聚焦窗口里它会把 HTML 当纯文本塞进来
@@ -1412,9 +1442,32 @@ function richBind(el, fk) {
       const frag = document.createDocumentFragment();
       let last = null;
       while (box.firstChild) { last = box.firstChild; frag.appendChild(last); }
+      const BLK = /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|UL|OL|TABLE|PRE|FIGURE|HR)$/;
+      /* 往上找「光标所在的块」。粘贴的内容本身是整块（<p>/<ul>/<table>…）时不能塞进段落里 ——
+         塞进去会变成 <p><p>…</p><ul>…</ul></p> 这种非法嵌套，浏览器修补出来后行距会乱。 */
+      const nearBlock = (node) => {
+        let n = node && node.nodeType === 1 ? node : (node ? node.parentNode : null);
+        while (n && n !== el) { if (BLK.test(n.tagName || '')) return n; n = n.parentNode; }
+        return null;
+      };
       const sel = window.getSelection();
-      if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer)) {
-        const r = sel.getRangeAt(0); r.deleteContents(); r.insertNode(frag);
+      const r0 = (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer)) ? sel.getRangeAt(0) : null;
+      const blk = r0 ? nearBlock(r0.startContainer) : null;
+      const firstIsBlock = !!(frag.firstChild && frag.firstChild.nodeType === 1 && BLK.test(frag.firstChild.tagName || ''));
+      if (r0 && blk && firstIsBlock) {
+        /* 光标在某个块里、粘的是多块内容：整段接在这个块后面，原文一个字不动 */
+        const emptyBlock = !blk.textContent.replace(/\s+/g, '') && !blk.querySelector('img');
+        const anchor = emptyBlock ? blk : blk;
+        const par = anchor.parentNode || el;
+        par.insertBefore(frag, emptyBlock ? anchor : anchor.nextSibling);
+        if (emptyBlock) par.removeChild(anchor);
+        if (last) {
+          const r2 = document.createRange();
+          r2.setStartAfter(last); r2.collapse(true);
+          sel.removeAllRanges(); sel.addRange(r2);
+        }
+      } else if (r0) {
+        r0.deleteContents(); r0.insertNode(frag);
         if (last) {
           const r2 = document.createRange();
           r2.setStartAfter(last); r2.collapse(true);

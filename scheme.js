@@ -910,6 +910,115 @@
     STAT_MEMO = { sig: ix.sig, map: map };
     return map;
   }
+
+  /* 每个节点的「已答」数：和 statMap 同一套祖先滚动，只数做过的题
+     （作答记录里 !redo 才算做过）。侧栏画完成率圆环时与题数一起用。 */
+  var STAT_DONE = { sig: '', map: null };
+  function statDoneMap() {
+    var ix = tagIndex();
+    /* 「已答」跟着作答记录变，不跟标签变，所以缓存键除了索引签名还要带作答版本号 */
+    var dk = ix.sig + '|' + String(window.__ANS_REV || 0);
+    if (STAT_DONE.map && STAT_DONE.sig === dk) return STAT_DONE.map;
+    var par = Object.create(null), idOfTag = Object.create(null);
+    cats().forEach(function (c) {
+      if (!c || !c.id) return;
+      par[c.id] = c.parent || '';
+      if (String(c.id).indexOf('tgcat:') === 0) {
+        var t = String(c.id).slice(6);
+        try { t = decodeURIComponent(t); } catch (e0) {}
+        idOfTag[t] = c.id;
+      }
+    });
+    var A = (typeof ANS === 'object' && ANS) ? ANS : {};
+    var sets = Object.create(null);
+    ix.list.forEach(function (t) {
+      var nid = idOfTag[t];
+      if (!nid) return;
+      var arr = ix.byTag[t] || [];
+      if (!arr.length) return;
+      var seen = Object.create(null), keys = [];
+      arr.forEach(function (it) {
+        var k = it.b.id + '#' + it.q.id;
+        if (seen[k]) return;
+        seen[k] = 1;
+        var a = A[k];
+        if (a && !a.redo) keys.push(k);
+      });
+      if (!keys.length) return;
+      var cur = nid, guard = 0;
+      while (cur && guard++ < 12) {
+        var st = sets[cur] || (sets[cur] = Object.create(null));
+        keys.forEach(function (k) { st[k] = 1; });
+        cur = par[cur];
+      }
+    });
+    var map = Object.create(null);
+    Object.keys(sets).forEach(function (nid) { map[nid] = Object.keys(sets[nid]).length; });
+    STAT_DONE = { sig: dk, map: map };
+    return map;
+  }
+
+  /* 一次算两层：每个节点的「题数」与「已答数」，并且只统计 keep 里那些题库
+     （keep = 当前勾选的题库来源名 / id；空 = 不筛，算全部）。
+     侧栏完成率的分母就用这里的 n —— 勾了来源之后，分母跟着变小。 */
+  var STAT_PAIR = { sig: '', n: null, done: null };
+  function statPair(keep) {
+    var ix = tagIndex();
+    var A = (typeof ANS === 'object' && ANS) ? ANS : {};
+    var ks = '';
+    try { ks = (keep && keep.length) ? keep.slice().sort().join('\u0001') : ''; } catch (eK) { ks = ''; }
+    var pk = ix.sig + '|' + String(window.__ANS_REV || 0) + '|' + ks;
+    if (STAT_PAIR.n && STAT_PAIR.sig === pk) return { n: STAT_PAIR.n, done: STAT_PAIR.done };
+    var useKeep = !!(keep && keep.length);
+    function pass(it) {
+      if (!useKeep) return true;
+      var t = String(it.b.title || it.b.name || ''), id = String(it.b.id || '');
+      return keep.indexOf(t) >= 0 || keep.indexOf(id) >= 0;
+    }
+    var par = Object.create(null), idOfTag = Object.create(null);
+    cats().forEach(function (c) {
+      if (!c || !c.id) return;
+      par[c.id] = c.parent || '';
+      if (String(c.id).indexOf('tgcat:') === 0) {
+        var t = String(c.id).slice(6);
+        try { t = decodeURIComponent(t); } catch (e0) {}
+        idOfTag[t] = c.id;
+      }
+    });
+    var sAll = Object.create(null), sDone = Object.create(null);
+    ix.list.forEach(function (t) {
+      var nid = idOfTag[t];
+      if (!nid) return;
+      var arr = ix.byTag[t] || [];
+      if (!arr.length) return;
+      var seen = Object.create(null), keys = [], keysD = [];
+      arr.forEach(function (it) {
+        if (!pass(it)) return;
+        var k = it.b.id + '#' + it.q.id;
+        if (seen[k]) return;
+        seen[k] = 1;
+        keys.push(k);
+        var a = A[k];
+        if (a && !a.redo) keysD.push(k);
+      });
+      if (!keys.length) return;
+      var cur = nid, guard = 0;
+      while (cur && guard++ < 12) {
+        var sa = sAll[cur] || (sAll[cur] = Object.create(null));
+        keys.forEach(function (k) { sa[k] = 1; });
+        if (keysD.length) {
+          var sd = sDone[cur] || (sDone[cur] = Object.create(null));
+          keysD.forEach(function (k) { sd[k] = 1; });
+        }
+        cur = par[cur];
+      }
+    });
+    var nMap = Object.create(null), dMap = Object.create(null);
+    Object.keys(sAll).forEach(function (id) { nMap[id] = Object.keys(sAll[id]).length; });
+    Object.keys(sDone).forEach(function (id) { dMap[id] = Object.keys(sDone[id]).length; });
+    STAT_PAIR = { sig: pk, n: nMap, done: dMap };
+    return { n: nMap, done: dMap };
+  }
   function smallTags() {
     ensure();
     return tagIndex().list.slice(0);
@@ -1328,7 +1437,7 @@
       TG_IDX = { sig: '', byTag: null, list: null, banks: null };
       try { return tagIndex(); } catch (e) { return TG_IDX; }
     },
-    tagListAll: function () { return tagIndex().list.slice(0); }, aggDebug: aggDebug, tagQList: tagQList, statMap: statMap, tagStatOf: tagStatOf, tagTotal: tagTotal, tagQById: tagQById, bigTitleOf: bigTitleOf, isJunkTag: isJunkTag,
+    tagListAll: function () { return tagIndex().list.slice(0); }, aggDebug: aggDebug, tagQList: tagQList, statMap: statMap, statDoneMap: statDoneMap, statPair: statPair, tagStatOf: tagStatOf, tagTotal: tagTotal, tagQById: tagQById, bigTitleOf: bigTitleOf, isJunkTag: isJunkTag,
     schemeOf: function (sid) { ensure(); var id = sid || CUR; return DB.list.filter(function (x) { return x && x.id === id; })[0] || null; },
     setBig: function (sid, v) {
       ensure();

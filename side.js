@@ -417,14 +417,25 @@
   function rowHtml(b, depth) {
     var s = statOf(b), cur = curBankId() === b.id;
     var sk = 'b:' + b.id, sel = S.sel[sk] === 1;
+    /* 完成率小圆圈：90% 以上绿、60–90 红橙、60 以下红（考点方案的「一题一库」不画，没意义） */
+    var nQ = s.n || 0, nD = s.done || 0;
+    var pct = nQ ? Math.max(0, Math.min(100, nD / nQ * 100)) : 0;
+    var qc = pct >= 90 ? 'var(--ok)' : (pct >= 60 ? 'var(--qmid)' : 'var(--bad)');
+    var ring = (b.source === 'tagq') ? '' :
+      '<i class="qs-ring" style="--p:' + pct.toFixed(1) + '%;--qc:' + qc + '"'
+        + ' title="已做 ' + nD + ' / 共 ' + nQ + ' 题' + (nQ > nD ? '（还差 ' + (nQ - nD) + ' 题）' : '（全部做完了）') + '"></i>';
     return '<div class="qs-row' + (cur ? ' on' : '') + (sel ? ' sel' : '') + '" data-bank="' + E(b.id) + '" draggable="true" '
       + 'style="--qs-ind:' + (10 + depth * 18) + 'px;--qs-d:' + Math.min(depth, 4) + '">'
       + (S.selmode ? '<i class="qs-ck' + (sel ? ' on' : '') + '" data-ck="' + E(sk) + '"></i>' : '')
       + '<span class="qs-dot' + (b.source === 'local' ? ' loc' : '') + '"></span>'
       + '<div class="qs-main"><b title="' + E(b.title) + '">' + E(b.title) + '</b>'
-      + '<span class="qs-meta">' + s.n + ' 题 · 已答 ' + s.done + (s.wr ? ' · <i class="warn">错 ' + s.wr + '</i>' : '') + '</span>'
+      + '<span class="qs-meta">' + ring
+      + (b.source === 'tagq'
+        ? (s.n + ' 题 · 已答 ' + s.done)
+        : ('已做 <b class="qs-dn">' + nD + '/' + nQ + '</b>' + (nQ - nD > 0 ? ' <i class="qs-left">差 ' + (nQ - nD) + '</i>' : '')))
+      + (s.wr ? ' · <i class="warn">错 ' + s.wr + '</i>' : '') + '</span>'
       + schBadge(b)
-      + '<i class="qs-bar"><b style="width:' + Math.max(0, Math.min(100, s.pct)).toFixed(1) + '%"></b></i></div>'
+      + '<i class="qs-bar"><b style="width:' + Math.max(0, Math.min(100, pct)).toFixed(1) + '%;background:' + qc + '"></b></i></div>'
       + '<button type="button" class="qs-star' + ((S.star || {})[sk] === 1 ? ' on' : '') + '" data-star="' + E(sk) + '" title="标星（常驻在最上面）">'
       + ((S.star || {})[sk] === 1 ? '★' : '☆') + '</button>'
       + '<button type="button" class="qs-more" data-more="' + E(b.id) + '" title="更多">⋯</button>'
@@ -476,13 +487,23 @@
         if (!tagScheme()) return shownBanks.length || '';
         try {
           if (/^(tgcat:|tbs:|tbc:)/.test(String(c.id))) {
-            var SM = (window.__QS_STATM || (window.__QS_STATM = {}));
-            if (!SM.__map || SM.__rev !== String(window.__TAGS_REV || 0)) {
-              SM.__map = (window.SCM && SCM.statMap) ? SCM.statMap() : null;
-              SM.__rev = String(window.__TAGS_REV || 0);
-            }
-            var n0 = SM.__map ? SM.__map[c.id] : 0;
-            return n0 || '';
+            /* 分母 = 当前勾选的题库来源里的题（勾了来源之后分母变小），
+               分子 = 其中做过的题；不勾来源就是全部题库。
+               SCM.statPair 内部按「索引签名 + 作答版本 + 来源列表」缓存。 */
+            var pr0 = null;
+            try {
+              pr0 = (window.SCM && SCM.statPair)
+                ? SCM.statPair(window.srcKeepSel ? window.srcKeepSel() : null) : null;
+            } catch (eP) { pr0 = null; }
+            var n0 = (pr0 && pr0.n && pr0.n[c.id]) || 0;
+            if (!n0) return '';
+            var d0 = (pr0 && pr0.done && pr0.done[c.id]) || 0;
+            var pct0 = Math.max(0, Math.min(100, d0 / n0 * 100));
+            var qc0 = pct0 >= 90 ? 'var(--ok)' : (pct0 >= 60 ? 'var(--qmid)' : 'var(--bad)');
+            return '<i class="qs-ring" style="--p:' + pct0.toFixed(1) + '%;--qc:' + qc0 + '"'
+              + ' title="共 ' + n0 + ' 题 · 已做 ' + d0 + ' 题'
+              + (n0 > d0 ? ' · 还差 ' + (n0 - d0) + ' 题' : ' · 全做完了') + '"></i>'
+              + '<b class="qs-dn">' + d0 + '/' + n0 + '</b>';
           }
           return kidsArr.length || '';
         } catch (eT) { return ''; }

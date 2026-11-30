@@ -633,7 +633,8 @@
       + '<div class="nb-meta">'
       + (crumb ? '在 ' + E(crumb) + '　·　' : '')
       + (b.subtitle ? E(b.subtitle) + '　' : '')
-      + b.questions.length + ' 题　已答 ' + s.done
+      + doneRingHtml(b, s) + '已做 <b class="nb-dn">' + s.done + '/' + b.questions.length + '</b>'
+      + (b.questions.length - s.done > 0 ? ' <i class="nb-left">差 ' + (b.questions.length - s.done) + '</i>' : '')
       + (s.wr ? '　<span class="warn">错题 ' + s.wr + '</span>' : '')
       + '　正确率 ' + s.acc + '%'
       + '</div>'
@@ -1440,6 +1441,18 @@
       + (withChat ? '<button class="btn small" data-act="mergebanks" title="把几个题库合成一个（同一道题只留一份；作答 / 收藏 / 解析 / 口诀跟着题一起搬）">⇄ 合并题库</button>' : '')
       + bankSortHtml() + viewToggleHtml() + '</div>';
   }
+  /* 完成率小圆圈：≥90% 绿、60–90% 红橙、<60% 红（列表/图标视图共用） */
+  function doneRingHtml(b, s) {
+    var n = (s && typeof s.n === 'number') ? s.n : ((b && b.questions) ? b.questions.length : 0);
+    var d = (s && s.done) || 0;
+    var pct = n ? Math.max(0, Math.min(100, d / n * 100)) : 0;
+    var qc = pct >= 90 ? 'var(--ok)' : (pct >= 60 ? 'var(--qmid)' : 'var(--bad)');
+    return '<i class="nb-ring" style="--p:' + pct.toFixed(1) + '%;--qc:' + qc + '"'
+      + ' title="已做 ' + d + ' / 共 ' + n + ' 题' + (n > d ? '（还差 ' + (n - d) + ' 题）' : '（全部做完了）') + '"></i>';
+  }
+  function doneTier(pct) {
+    return pct >= 90 ? 'var(--ok)' : (pct >= 60 ? 'var(--qmid)' : 'var(--bad)');
+  }
   function catRowHtml(c, inSearch) {
     var s = subStat(c.id);
     var crumb = inSearch ? pathOf(c.parent || null).map(TITLE).join(' › ') : '';
@@ -1468,12 +1481,14 @@
       + (b.source === 'tagq'
         ? (E(b.bankName || '题库') + (s.done ? '　·　已答' : '　·　未做')
           + (s.wr ? '　<span class="warn">错过</span>' : ''))
-        : (b.questions.length + ' 题　已答 ' + s.done
-      + (s.wr ? '　<span class="warn">错题 ' + s.wr + '</span>' : '')
+        : (doneRingHtml(b, s)
+          + '已做 <b class="nb-dn">' + s.done + '/' + b.questions.length + '</b>'
+          + (b.questions.length - s.done > 0 ? ' <i class="nb-left">差 ' + (b.questions.length - s.done) + '</i>' : '')
+          + (s.wr ? '　<span class="warn">错题 ' + s.wr + '</span>' : '')
           + '　正确率 ' + s.acc + '%'
           + (dayOf(b) ? '　·　' + dayOf(b) : '')))
       + '</div>'
-      + '<div class="prog"><i style="width:' + s.pct.toFixed(1) + '%"></i></div>'
+      + '<div class="prog"><i style="width:' + s.pct.toFixed(1) + '%;background:' + doneTier(s.pct) + '"></i></div>'
       + '</div>'
       + '<div class="nb-lacts">'
       + (pick

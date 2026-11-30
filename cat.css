@@ -167,6 +167,16 @@ body.nbm { user-select: none; -webkit-user-select: none; }
 .nb-lname { font-weight: 700; font-size: calc(var(--fs) * .97); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .nb-lmeta { color: var(--sub); font-size: calc(var(--fs) * .82); margin-top: 2px; line-height: 1.45; }
 .nb-linfo .prog { margin-top: 5px; height: 5px; }
+/* 完成率小圆圈：conic-gradient 画进度、radial 遮罩挖空；--p 百分比、--qc 档位颜色 */
+.nb-ring {
+  display: inline-block; width: 13px; height: 13px; border-radius: 50%;
+  vertical-align: -2px; margin-right: 5px; flex: 0 0 auto;
+  background: conic-gradient(var(--qc, var(--primary)) var(--p, 0%), color-mix(in srgb, var(--sub) 22%, transparent) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3.3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3.3px));
+}
+.nb-dn { font-weight: 700; color: color-mix(in srgb, var(--text) 84%, transparent); }
+.nb-left { font-style: normal; color: color-mix(in srgb, var(--sub) 90%, transparent); }
 .nb-lacts { flex: none; display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
 @media (max-width: 560px) {
   .nb-lrow { flex-wrap: wrap; }

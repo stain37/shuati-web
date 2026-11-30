@@ -237,14 +237,40 @@
     for (var i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; if (i > 400) break; }
     return h.toString(36);
   }
-  function mirrorKey() { var q = qid(), h = stemHash(); return (q && h) ? ('&#' + q + '#' + h) : ''; }
+  /* 真实题库 + 真实题号：虚拟题集里 QZ.cur 是「真实题库#题号」（scheme.js 生成的 o.id），
+     直接拿它当键，同一道题从真实题库/错题本/搜索进来就查不到 —— 所以单独算一份「真实键」。 */
+  function qidReal() {
+    var q = curQ();
+    if (q && q.__oid != null && String(q.__oid) !== '') return String(q.__oid);
+    var s = qid(), i = s.lastIndexOf('#');
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+  function bankIdReal() {
+    var q = curQ();
+    if (q && q._bank) return normBankKey(q._bank);
+    var s = qid(), i = s.indexOf('#');
+    if (i > 0) return normBankKey(s.slice(0, i));
+    return bankKey();
+  }
+  function realKey() { var b = bankIdReal(), q = qidReal(); return (b && q) ? (b + '#' + q) : ''; }
+  function mirrorKey() { var q = qidReal(), h = stemHash(); return (q && h) ? ('&#' + q + '#' + h) : ''; }
+  /* 只按题干指纹存一份：连「题号/题库 id 全变了」的入口（套卷、复习、AI 出的临时题）也能找回 */
+  function stemKey() { var h = stemHash(); return h ? ('&h#' + h) : ''; }
   function bindKeys() {
     var out = [], k = qKey();
     if (k) out.push(k);
     var raw = bankKeyRaw(), q = qid();
     if (raw && q && (raw + '#' + q) !== k) out.push(raw + '#' + q);
-    var mk = mirrorKey(); if (mk) out.push(mk);
+    var rk = realKey(); if (rk && out.indexOf(rk) < 0) out.push(rk);
+    var mk = mirrorKey(); if (mk && out.indexOf(mk) < 0) out.push(mk);
+    var sk = stemKey(); if (sk && out.indexOf(sk) < 0) out.push(sk);
     return out;
+  }
+  /* 几个键里任意一个存过都算「这题绑过」，取最长的那份列表来续写 */
+  function bindListOf(ks, m) {
+    var best = [];
+    ks.forEach(function (k) { var l = normBinds(m[k]); if (l.length > best.length) best = l; });
+    return best;
   }
   function bindAll() { return readLS(BINDS, {}); }
   function normBinds(v) {
@@ -259,13 +285,26 @@
       var l = normBinds(m[ks[i]]);
       if (l.length) return l;
     }
+    /* 老数据的迁移兜底：以前在考点题集里绑的键是 `tg:考点#真实题库#真实题号`，
+       结尾正好是「真实键」；从真实题库/错题本进来时按结尾匹配一次。 */
+    var rk = realKey();
+    if (rk) {
+      var suf = '#' + rk;
+      var hit = Object.keys(m);
+      for (var j = 0; j < hit.length; j++) {
+        if (hit[j] === rk || hit[j].slice(-suf.length) === suf) {
+          var l2 = normBinds(m[hit[j]]);
+          if (l2.length) return l2;
+        }
+      }
+    }
     return [];
   }
   function getBind() { return getBinds()[0] || null; }
   function putBind(src, p) {
     var ks = bindKeys(); if (!ks.length) { toast('先在答题页选一道题，再来绑讲义页'); return null; }
     var f = fileOf(src); if (!f) { toast('这份讲义不在目录里'); return null; }
-    var m = bindAll(), list = normBinds(m[ks[0]]);
+    var m = bindAll(), list = bindListOf(ks, m).slice();
     var pg = (p | 0) || 1;
     var item = { src: src, p: pg, f: f.f, n: f.n, ts: Date.now() };
     var dup = -1;
@@ -279,7 +318,7 @@
   }
   function delBindAt(i) {
     var ks = bindKeys(); if (!ks.length) return false;
-    var m = bindAll(), list = normBinds(m[ks[0]]);
+    var m = bindAll(), list = bindListOf(ks, m).slice();
     if (i < 0 || i >= list.length) return false;
     list.splice(i, 1);
     ks.forEach(function (k) {
