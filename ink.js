@@ -1091,6 +1091,13 @@
     var rec = INK_MEM[keyOf(bank, q)] || inkAll()[keyOf(bank, q)];
     if (rec && rec.ops) rec = { ops: penOps(rec.ops), vw: rec.vw, vh: rec.vh, cr: rec.cr, ts: rec.ts };
     if (!rec || !rec.ops || !rec.ops.length || !inkShow()) { cv.style.display = 'none'; var L0 = document.getElementById('inkImgLayer'); if (L0) { L0.innerHTML = ''; L0._im = {}; L0.style.display = 'none'; } return; }
+    /* 快照型批注（rel:1）画在「当时那张卡」上，实时卡片上没有可对齐的位置 → 不叠画 */
+    if (rec.rel) {
+      cv.style.display = 'none';
+      var L9 = document.getElementById('inkImgLayer');
+      if (L9) { L9.innerHTML = ''; L9._im = {}; L9.style.display = 'none'; }
+      return;
+    }
     var editing = !!EDIT;
     cv.style.display = editing ? 'none' : 'block';
     if (editing) return;
@@ -1236,8 +1243,24 @@
             var _s = card.querySelector('.stem, .gstem');
             if (_s) { var _r = _s.getBoundingClientRect(); if (_r.width > 4) _sr = { x: _r.left + scrollX, y: _r.top + scrollY, w: _r.width, h: _r.height }; }
           } catch (eSr) {}
+          /* 快照型批注：ops 是视口坐标（编辑层是 fixed 全屏），换算成「卡片相对」再存，
+             以后打开查看器时不用管页面滚动/布局。 */
+          var snap = null;
+          try { snap = snapCard(card); } catch (eSnap) { snap = null; }
+          var relOps = (o || []).map(function (op) {
+            var c2 = {};
+            Object.keys(op).forEach(function (kk) { c2[kk] = op[kk]; });
+            if (Array.isArray(op.p)) c2.p = op.p.map(function (pt) { return [pt[0] - r0.left, pt[1] - r0.top, pt[2]]; });
+            return c2;
+          });
+          var _nk = inkSnapKey(k0);
+          if (snap) { try { snapIdbPut(_nk, snap.url); } catch (eSP) {} }
           all[k0] = {
-            ops: o, vw: Math.max(document.documentElement.scrollWidth, innerWidth),
+            ops: snap ? relOps : o,
+            rel: snap ? 1 : 0,
+            w: snap ? snap.w : 0, h: snap ? snap.h : 0,
+            snapKey: snap ? _nk : '',
+            vw: Math.max(document.documentElement.scrollWidth, innerWidth),
             vh: Math.max(document.documentElement.scrollHeight, innerHeight),
             cr: cr, sr: _sr, ts: Date.now()
           };
@@ -1298,6 +1321,8 @@
     if (!bank || !q) return;
     closeAll();
     var rec = inkAll()[keyOf(bank, q)] || null;
+    /* 已经存过快照的批注：先给「当时那张卡 + 笔迹」，要改再点“继续编辑” */
+    if (rec && rec.rel && rec.ops && rec.ops.length) { openSnapView(bank, q); return; }
     startEditing(bank, q, (rec && rec.ops) || [], null,
       (rec && rec.w) || 0, (rec && rec.h) || 0);
   }
@@ -1596,12 +1621,182 @@
     });
   }
 
+  /* ---------- 批注快照（2026-12-01）----------
+     笔迹钉在「实时题目卡」上迟早会飘：选项换行、解析展开、字号/侧栏变化都会让卡片内部重排。
+     所以保存批注时把「当时的题目卡」画成一张静态图（文字按字符位置描、底色/边框按元素矩形铺），
+     笔迹按这张图的像素坐标存；以后打开就是「当时那张卡 + 当时那些笔迹」，位置不会再动。 */
+  function inkSnapKey(k0) { return 'ink.snap.' + String(k0); }
+  function snapIdbPut(k, v) {
+    try {
+      var rq = indexedDB.open('shuati-store', 2);
+      rq.onupgradeneeded = function () {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('att')) db.createObjectStore('att');
+      };
+      rq.onsuccess = function () {
+        try { rq.result.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) {}
+      };
+    } catch (e) {}
+  }
+  function snapIdbGet(k, cb) {
+    try {
+      var rq = indexedDB.open('shuati-store', 2);
+      rq.onsuccess = function () {
+        try {
+          var q = rq.result.transaction('kv', 'readonly').objectStore('kv').get(k);
+          q.onsuccess = function () { cb((q.result == null) ? '' : String(q.result)); };
+          q.onerror = function () { cb(''); };
+        } catch (e) { cb(''); }
+      };
+      rq.onerror = function () { cb(''); };
+    } catch (e) { cb(''); }
+  }
+  function rrPath(g, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r || 0, Math.min(w, h) / 2));
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  }
+  /* 把卡片画到 canvas：先铺底色和元素底色/边框，再按字符矩形描字（不画图片，避免跨域污染 canvas） */
+  function snapCard(card) {
+    try {
+      if (!card) return null;
+      var r = card.getBoundingClientRect();
+      var W = Math.round(r.width), H = Math.round(r.height);
+      if (!(W > 40 && H > 40) || W > 3000 || H > 4000) return null;
+      var dpr = Math.min(1.5, Math.max(1, innerWidth / 900));
+      var cv = document.createElement('canvas');
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var g = cv.getContext('2d');
+      g.scale(dpr, dpr);
+      g.textBaseline = 'alphabetic';
+      var bg = 'rgba(0,0,0,0)';
+      try { bg = getComputedStyle(card).backgroundColor || bg; } catch (e0) {}
+      if (!bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') bg = '#ffffff';
+      g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      var els = card.querySelectorAll('*');
+      var i, el, er, cs, x, y, w, h, bw, bc;
+      for (i = 0; i < els.length; i++) {
+        el = els[i];
+        er = el.getBoundingClientRect();
+        if (!(er.width > 1 && er.height > 1)) continue;
+        if (er.bottom < r.top || er.top > r.bottom) continue;
+        cs = getComputedStyle(el);
+        if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+        x = er.left - r.left; y = er.top - r.top; w = er.width; h = er.height;
+        var rad = parseFloat(cs.borderTopLeftRadius) || 0;
+        var b = cs.backgroundColor;
+        if (b && b !== 'rgba(0, 0, 0, 0)' && b !== 'transparent') {
+          g.fillStyle = b;
+          if (rad > 0.5) { rrPath(g, x, y, w, h, rad); g.fill(); } else g.fillRect(x, y, w, h);
+        }
+        bw = parseFloat(cs.borderTopWidth) || 0;
+        bc = cs.borderTopColor;
+        if (bw > 0.4 && bc && bc !== 'rgba(0, 0, 0, 0)' && bc !== 'transparent') {
+          g.lineWidth = bw; g.strokeStyle = bc;
+          if (rad > 0.5) { rrPath(g, x + bw / 2, y + bw / 2, w - bw, h - bw, rad); g.stroke(); }
+          else g.strokeRect(x + bw / 2, y + bw / 2, w - bw, h - bw);
+        }
+      }
+      /* 文字：逐个字符取矩形，用所在元素的字体/颜色描上去 */
+      var walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, null, false);
+      var node, t, pe, pcs, fs, j, ch, rg, rc;
+      while ((node = walker.nextNode())) {
+        t = node.nodeValue;
+        if (!t || !/\S/.test(t)) continue;
+        pe = node.parentElement;
+        if (!pe) continue;
+        pcs = getComputedStyle(pe);
+        if (pcs.visibility === 'hidden' || pcs.display === 'none' || pcs.opacity === '0') continue;
+        fs = parseFloat(pcs.fontSize) || 14;
+        g.font = (pcs.fontStyle || 'normal') + ' ' + (pcs.fontWeight || '400') + ' ' + fs + 'px ' + (pcs.fontFamily || 'sans-serif');
+        g.fillStyle = pcs.color || '#111';
+        for (j = 0; j < t.length; j++) {
+          ch = t.charAt(j);
+          if (!ch.trim()) continue;
+          rg = document.createRange();
+          rg.setStart(node, j); rg.setEnd(node, j + 1);
+          rc = rg.getClientRects()[0];
+          if (!rc || !rc.width) continue;
+          g.fillText(ch, rc.left - r.left, rc.top - r.top + fs * 0.82);
+        }
+      }
+      return { url: cv.toDataURL('image/jpeg', 0.74), w: W, h: H };
+    } catch (e) { return null; }
+  }
+  /* 查看批注快照：题目卡的静态图 + 笔迹；坐标是卡片相对像素，等比缩放显示 */
+  function openSnapView(bank, q) {
+    if (document.getElementById('inkSnapModal')) return;
+    var k0 = keyOf(bank, q), rec = inkAll()[k0];
+    if (!rec || !rec.rel) { annotation(bank, q); return; }
+    var modal = document.createElement('div');
+    modal.id = 'inkSnapModal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:90000;background:rgba(8,12,20,.72);display:flex;flex-direction:column;align-items:center;padding:64px 14px 14px;overflow:auto;-webkit-overflow-scrolling:touch';
+    var W = Math.max(1, rec.w || 900), H = Math.max(1, rec.h || 600);
+    var maxW = Math.min(innerWidth - 28, 980);
+    var dispW = Math.min(maxW, W), sc = dispW / W;
+    modal.innerHTML = ''
+      + '<div style="width:100%;max-width:' + maxW + 'px;display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:10px;background:rgba(10,14,22,.62);color:#f2f5fa;font:13px/1.4 system-ui,sans-serif">'
+      + '<b style="flex:1">批注（题目快照）</b>'
+      + '<button id="inkSnapEdit" style="padding:6px 10px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font:13px system-ui">继续编辑</button>'
+      + '<button id="inkSnapDel" style="padding:6px 10px;border-radius:9px;border:1px solid rgba(255,120,120,.55);background:rgba(255,90,90,.2);color:#ffd9d9;font:13px system-ui">删除</button>'
+      + '<button id="inkSnapClose" style="padding:6px 10px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font:13px system-ui">关闭</button>'
+      + '</div>'
+      + '<div id="inkSnapWrap" style="position:relative;width:' + dispW + 'px;height:' + Math.round(H * sc) + 'px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,.45)">'
+      + '<img id="inkSnapImg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:none">'
+      + '<canvas id="inkSnapCv" style="position:absolute;inset:0;width:100%;height:100%;"></canvas>'
+      + '</div>';
+    document.body.appendChild(modal);
+    var cv = modal.querySelector('#inkSnapCv');
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(dispW * dpr); cv.height = Math.round(H * sc * dpr);
+    var ctx = cv.getContext('2d');
+    ctx.scale(dpr * sc, dpr * sc);
+    (rec.ops || []).forEach(function (o) { drawOp(ctx, o, 1, 1); });
+    var img = modal.querySelector('#inkSnapImg');
+    var sk = rec.snapKey || inkSnapKey(k0);
+    snapIdbGet(sk, function (url) {
+      if (!url) return;
+      img.onload = function () { img.style.display = 'block'; };
+      img.src = url;
+    });
+    modal.querySelector('#inkSnapClose').onclick = function () { try { modal.remove(); } catch (e) {} };
+    modal.querySelector('#inkSnapEdit').onclick = function () {
+      try { modal.remove(); } catch (e) {}
+      /* rec.ops 是「卡片相对」坐标，编辑层要的是视口坐标：按当前卡片位置换回去 */
+      var card0 = cardOf();
+      var r0 = card0 ? card0.getBoundingClientRect() : { left: 0, top: 0 };
+      var vpOps = (rec.ops || []).map(function (op) {
+        var c2 = {};
+        Object.keys(op).forEach(function (kk) { c2[kk] = op[kk]; });
+        if (Array.isArray(op.p)) c2.p = op.p.map(function (pt) { return [pt[0] + r0.left, pt[1] + r0.top, pt[2]]; });
+        return c2;
+      });
+      startEditing(bank, q, vpOps, null, 0, 0);
+    };
+    modal.querySelector('#inkSnapDel').onclick = function () {
+      var all = inkAll();
+      delete all[k0];
+      lsSet(INK_KEY, all);
+      try { snapIdbPut(inkSnapKey(k0), ''); } catch (e) {}
+      try { modal.remove(); } catch (e) {}
+      paint(bank, q);
+      if (typeof window.paintInkDot === 'function') window.paintInkDot();
+    };
+    return modal;
+  }
+
   window.INK = {
     bake: bake, imgList: imgList,
     paint: paint, annotation: annotation, board: board, history: history,
     hasInk: hasInk, pngOf: pngOf, boardPng: boardPng, inkRec: inkRec, boards: boardAll,
     close: closeAll, hideView: hideView, keyOf: keyOf,
-    rebind: rebind, isEditing: isEditing,
+    rebind: rebind, isEditing: isEditing, snapView: openSnapView,
     count: function () { return Object.keys(inkAll()).length; }
   };
 })();
