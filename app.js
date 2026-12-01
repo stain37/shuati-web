@@ -2028,6 +2028,12 @@ applyLook();
 
 /* ---------- 题库 ---------- */
 let LIVE_PAPER = null;       // 每日复习这类「临时卷」：只在内存里，不进套卷列表、不写 localStorage
+/* 临时卷（每日复习 / 先复习 N 道）刷新后就没有了，从历史记录再点进来只会看到「打不开」。
+   用 sessionStorage 兜一层：同一个标签页里刷新还能接着做，关掉标签页就没了（这是原意）。 */
+try {
+  const _lp = sessionStorage.getItem('qbank.livePaper.v1');
+  if (_lp) { const _o = JSON.parse(_lp); if (_o && _o.id && Array.isArray(_o.keys) && _o.keys.length) LIVE_PAPER = _o; }
+} catch (e0) {}
 let _bankCache = null;
 function invalidateBanks() { _bankCache = null; if (typeof bumpHay === 'function') bumpHay(); }
 
@@ -2136,7 +2142,22 @@ function bankById(id) {
     }
     if (vb) { TG_BANK_CACHE[ck] = vb; return vb; }
   }
-  return allBanks().find(b => b.id === id);
+  const found = allBanks().find(b => b.id === id);
+  if (found) return found;
+  /* 临时卷（paper-* / exam-*）过期、或者题源已经没了：给一个空壳，
+     让页面能好好说明「这套卷没了」，而不是掉进「这个题集打不开（临时诊断卡）」。 */
+  const sid = String(id == null ? '' : id);
+  if (/^(paper|exam)-/.test(sid)) {
+    let p = null;
+    try { p = (PAPERS || []).find(x => x && x.id === sid) || null; } catch (eP1) { p = null; }
+    if (!p && LIVE_PAPER && LIVE_PAPER.id === sid) p = LIVE_PAPER;
+    return {
+      id: sid, title: (p && p.title) || '临时套卷', subtitle: '',
+      source: 'paper', paper: true, exam: false, questions: [],
+      gonePaper: true, goneKind: (p && p.kind) || '', goneKeys: (p && (p.keys || []).length) || 0
+    };
+  }
+  return null;
 }
 function dropTagBankCache() { Object.keys(TG_BANK_CACHE).forEach(k => { delete TG_BANK_CACHE[k]; }); }
 /* 题目标签一改，「按标签分」的文件夹内容就过期了：标记一下，下次进列表重算 */
@@ -2157,14 +2178,30 @@ function findQIn(base, k) {
   }
   return null;
 }
+/* 套卷里存的是「题库id#题号」。题库被删掉、重新导入（id 变了）之后这些 key 会全部失效，
+   卷子就静默消失。这里按「题号」再找一遍：只有唯一命中才认，避免张冠李戴。 */
+function findQAnywhere(base, k) {
+  const s = String(k == null ? '' : k), i = s.indexOf('#');
+  const qid = i >= 0 ? s.slice(i + 1) : '';
+  if (!qid) return null;
+  let hit = null;
+  for (const b of base) {
+    const q = (b.questions || []).find(x => String(x.id) === qid);
+    if (!q) continue;
+    if (hit) return null;
+    hit = { bank: b, q: q, k: b.id + '#' + q.id };
+  }
+  return hit;
+}
 function paperBanks(base) {
   const out = [];
   (LIVE_PAPER ? PAPERS.concat([LIVE_PAPER]) : PAPERS).forEach(p => {
     const qs = [];
     (p.keys || []).forEach(k => {
-      const f = findQIn(base, k);
+      let f = findQIn(base, k);
+      if (!f) f = findQAnywhere(base, k);      // 题库换 id 之后靠题号接回来
       if (!f) return;
-      qs.push(Object.assign({}, f.q, { id: 'p' + (qs.length + 1), _srcKey: k }));
+      qs.push(Object.assign({}, f.q, { id: 'p' + (qs.length + 1), _srcKey: (f.k || k) }));
     });
     if (qs.length) out.push({
       id: p.id, title: p.title || '临时套卷', subtitle: (p.exam ? '模拟考试 · ' : '临时套卷 · ') + qs.length + ' 题',
@@ -4257,6 +4294,7 @@ function makePaper(title, keys, opts) {
   if (opts.day) p.day = opts.day;
   if (opts.transient) {
     LIVE_PAPER = p;                           // 只进内存：每日复习不再往套卷列表里塞卷子
+    try { sessionStorage.setItem('qbank.livePaper.v1', JSON.stringify(p)); } catch (e2) {}
   } else {
     PAPERS.push(p);
     savePapers();
@@ -4908,6 +4946,28 @@ function renderQuiz(bankId) {
   }
   renderQuiz._try = 0;
   if (bank.exam) { go('#/exam/' + bank.id); return; }   // 模考走专用页面
+  if (bank.gonePaper) {
+    const v = $('view');
+    if (v) v.innerHTML = '<div class="card" style="padding:20px 22px">'
+      + '<h3 style="margin:0 0 8px">这套临时卷已经找不到了</h3>'
+      + '<div style="font:13px/1.9;opacity:.82">'
+      + '「' + String(bank.title || '临时套卷').replace(/[&<>"]/g, '') + '」是临时生成的卷子'
+      + '（每日复习、先复习 N 道、随机抽题这类），只保存在当时那个页面里：<br>'
+      + '关掉标签页 / 换了设备 / 隔天再点进来，它就不会自己重建了。'
+      + (bank.goneKeys ? ('<br>它记录的 ' + bank.goneKeys + ' 道题，在现在这台设备的题库里也找不到（题库可能被删掉或重新导入过）。') : '')
+      + '</div>'
+      + '<div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">'
+      + '<button class="btn primary" id="goneHome">回首页</button>'
+      + '<button class="btn" id="goneRand">随机抽 30 题</button>'
+      + '</div></div>';
+    if (v) {
+      const h = v.querySelector('#goneHome');
+      if (h) h.onclick = () => { location.hash = '#/'; };
+      const r = v.querySelector('#goneRand');
+      if (r) r.onclick = () => { try { randomPaper(baseBanks(), 30); } catch (eR) {} };
+    }
+    return;
+  }
   QZ.bankId = bankId;
   qtimeStart(bankId);
   $('appTitle').textContent = bank.title;

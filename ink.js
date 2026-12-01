@@ -1099,7 +1099,7 @@
     var ctx = fitCanvas(cv, s.cw, s.ch);
     var sx = 1, sy = 1;
     repaintAll = function () { paint(bank, q); };   /* 图片解码完成后回一次，否则首帧画不出来 */
-    var ANCMAP = anchorOf(rec, cardDocRect());
+    var ANCMAP = anchorOf(rec, cardDocRect(), stemDocRect());
     var DRAWN = mapOps(rec.ops, ANCMAP);
     DRAWN.forEach(function (o) {
       drawOp(ctx, o, sx, sy);
@@ -1140,12 +1140,28 @@
     return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
   }
 
-  function anchorOf(rec, rect) {
+  /* 题目里还带题干的坐标：卡片高度会因为解析展开/收起、选项换行而变，
+     按卡片高度缩放会把笔迹整体拉高拉低（用户看到的「保存后位移」就是这么来的）。 */
+  function stemDocRect() {
+    var card = cardOf();
+    var s = card && card.querySelector('.stem, .gstem');
+    if (!s) return null;
+    var r = s.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+  }
+
+  function anchorOf(rec, rect, stemRect) {
     var cr = rec && rec.cr;
     if (!rect || !cr || !(cr.w > 8) || !(cr.h > 8)) return null;
-    var kx = rect.w / cr.w, ky = rect.h / cr.h;
-    if (!(kx > 0.05 && kx < 20 && ky > 0.05 && ky < 20)) return null;
-    return { kx: kx, ky: ky, dx: rect.x - cr.x * kx, dy: rect.y - cr.y * ky };
+    var kx = rect.w / cr.w;
+    if (!(kx > 0.05 && kx < 20)) return null;
+    var dx = rect.x - cr.x * kx;
+    /* 纵向固定 1:1，不跟着卡片高度缩放；位移只取「题干顶端」的变化 */
+    var dy = rect.y - cr.y;
+    var sr = rec && rec.sr;
+    if (sr && stemRect && sr.w > 4) dy = stemRect.y - sr.y;
+    return { kx: kx, ky: 1, dx: dx, dy: dy };
   }
 
   function mapOps(ops, a) {
@@ -1215,10 +1231,15 @@
         var cr = { x: Math.round(r0.left + scrollX), y: Math.round(r0.top + scrollY), w: Math.round(r0.width), h: Math.round(r0.height) };
         var k0 = keyOf(bank, q);
         if (o.length) {
+          var _sr = null;
+          try {
+            var _s = card.querySelector('.stem, .gstem');
+            if (_s) { var _r = _s.getBoundingClientRect(); if (_r.width > 4) _sr = { x: _r.left + scrollX, y: _r.top + scrollY, w: _r.width, h: _r.height }; }
+          } catch (eSr) {}
           all[k0] = {
             ops: o, vw: Math.max(document.documentElement.scrollWidth, innerWidth),
             vh: Math.max(document.documentElement.scrollHeight, innerHeight),
-            cr: cr, ts: Date.now()
+            cr: cr, sr: _sr, ts: Date.now()
           };
         } else if (all[k0]) {
           delete all[k0];     /* 全擦光了就把这条批注一起删掉，别留空记录 */
