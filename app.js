@@ -2035,7 +2035,8 @@ try {
   if (_lp) { const _o = JSON.parse(_lp); if (_o && _o.id && Array.isArray(_o.keys) && _o.keys.length) LIVE_PAPER = _o; }
 } catch (e0) {}
 let _bankCache = null;
-function invalidateBanks() { _bankCache = null; if (typeof bumpHay === 'function') bumpHay(); }
+let _banksRev = 0;               /* 题库缓存每失效一次 +1，供「真实作答键」集合缓存判断 */
+function invalidateBanks() { _bankCache = null; _banksRev++; if (typeof bumpHay === 'function') bumpHay(); }
 
 const PIP_BANKS = [];   /* 画中画小窗注入的临时卷：每次重建缓存都要带上 */
 
@@ -3061,9 +3062,21 @@ function markTop(name) {
 }
 /* §3.6-P0③ 待复习角标：数一遍「做错过且今天到期」的题，把数字挂到底部导航的「错题」上。
    纯读 ANS（`wrong > 0` + `due <= now`，和 isDue 同一套判据），不新增任何记录、不改数据层。 */
+/* 作答记录里「还对应着当前题库里某道题」的键集合。
+   底栏角标、复习日历都只认这些键：套卷键（paper-xxx#pN）、已删题库 / 改过 id 的旧键
+   以前会被数进「待复习」，但组卷（dueKeys）永远找不到它们 → 数字越攒越多、点进去没题。 */
+let _realAnsKeys = null, _realAnsRev = -1;
+function realAnsKeySet() {
+  if (_realAnsKeys && _realAnsRev === _banksRev) return _realAnsKeys;
+  const s = new Set();
+  try { baseBanks().forEach(b => (b.questions || []).forEach(q => s.add(kOf(b, q)))); } catch (e) {}
+  _realAnsKeys = s; _realAnsRev = _banksRev;
+  return s;
+}
 function uiDueCount() {
   let n = 0;
-  for (const k in ANS) { if (isDueToday(k)) n++; }   /* web184：和「今日复习」同一套判据（含逾期堆叠 / 提前复习） */
+  const real = realAnsKeySet();
+  for (const k in ANS) { if (real.has(k) && isDueToday(k)) n++; }   /* web184：和「今日复习」同一套判据（含逾期堆叠 / 提前复习） */
   return n;
 }
 function uiPaintBadge() {
@@ -5406,6 +5419,7 @@ function renderQuiz(bankId) {
       <div class="stem">${stemHtml(q.stem)}</div>
       ${(typeof tagRowHtml === 'function') ? tagRowHtml(fk, q) : ''}
       <div class="opts">${opts}</div>
+      ${hasFix(fk) ? `<div class="fixbanner" data-noswipe><span>✓ 判分按修正答案 <b>${(fixOf(fk) || []).join('') || '—'}</b> 算</span><span class="fb-orig">题库原答案 ${((q.answer || []).join('') || '—')}</span><button class="btn tiny" id="btnFixUndo" title="删掉这条修正，回到题库原来的答案">恢复题库原答案</button></div>` : ''}
       </div>
       </div>
       <div class="actions qz-more">
@@ -5574,6 +5588,12 @@ function renderQuiz(bankId) {
     openNoteEditor(fk, $('noteHost'), q, render);
   });
   on('doFix', () => { qSheetToggle(false); openAnsEditor($('fixHost'), fk, q, render); });
+  on('btnFixUndo', () => {
+    setFix(fk, []);
+    try { if (ANS[fk]) { rejudgeRec(fk, (q.answer || [])); saveAns(); } } catch (eF) {}
+    toast('已恢复题库原答案');
+    render();
+  });
   if (editT) on('doEditQ', () => { qSheetToggle(false); openQEditor($('editQHost'), fk, q, editT, render); });
   /* 「删除本题」：只删自建题库里的题（套卷里的题记在它原来的题库上）。删完自动跳到下一题 */
   if (delT) on('doDelQ', () => {
@@ -8159,7 +8179,9 @@ let CAL_DAY = 0;              // 点开的那一天（0 点时间戳；0＝没�
 function calBuckets() {
   const ansN = {}, ansOk = {}, dueN = {};
   const todayDk = srsDayKey(Date.now());
+  const real = realAnsKeySet();                  /* 与角标同口径：孤儿键不计数 */
   Object.keys(ANS).forEach(k => {
+    if (!real.has(k)) return;
     const a = ANS[k]; if (!a) return;
     if (a.ts) { const dk = srsDayKey(a.ts); ansN[dk] = (ansN[dk] || 0) + 1; if (a.ok) ansOk[dk] = (ansOk[dk] || 0) + 1; }
     const pulled = a.pulled === todayDk;
@@ -8219,8 +8241,9 @@ function renderCal() {
   while (cells.length % 7) cells.push('<i class="cal-c out"></i>');
 
   const dueN = dueKeys(0).length;
-  const overdue = Object.keys(ANS).filter(k => { const a = ANS[k]; if (!a || !inSrs(k)) return false; const d = dueOf(k); return d != null && d < t0; }).length;
-  const pullN = Object.keys(ANS).filter(k => ANS[k] && ANS[k].pulled === srsDayKey(now)).length;
+  const _rk = realAnsKeySet();
+  const overdue = Object.keys(ANS).filter(k => { if (!_rk.has(k)) return false; const a = ANS[k]; if (!a || !inSrs(k)) return false; const d = dueOf(k); return d != null && d < t0; }).length;
+  const pullN = Object.keys(ANS).filter(k => _rk.has(k) && ANS[k] && ANS[k].pulled === srsDayKey(now)).length;
   const pu = pullUndoLoad();                              // 上一次「提前复习」还能不能撤
   const pullDays = pu ? pu.days : 7;
   const mStr = y + ' 年 ' + (m + 1) + ' 月';

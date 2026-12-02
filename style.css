@@ -2854,6 +2854,13 @@ body.ink-on .ink-txt{cursor:text}
   .qhead > *{ flex: 0 0 auto; }
   .qhead .spacer-grow{ flex: 1 1 0; min-width: 0; }
   .qhead .btn,.qhead .tag,.qhead .qno{ white-space: nowrap; }
+/* 手动改过答案：选项下面明说「判分按哪个字母算」，不用等判分才看出来 */
+.fixbanner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px;padding:8px 10px;border-radius:10px;
+  font-size:12.5px;background:color-mix(in srgb,var(--ok,#0f9d63) 10%,transparent);
+  border:1px dashed color-mix(in srgb,var(--ok,#0f9d63) 42%,transparent)}
+.fixbanner b{color:var(--ok,#0f9d63)}
+.fixbanner .fb-orig{color:color-mix(in srgb,var(--text,#0f172a) 58%,transparent)}
+.fixbanner .btn.tiny{margin-left:auto}
 
   .qmode{
     flex-wrap: nowrap !important;

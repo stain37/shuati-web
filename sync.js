@@ -586,13 +586,25 @@ function syncMergeCloud(cloud) {
         注意：这里不能无脑 Object.assign —— 云端那份可能是几分钟前的旧记录，
         直接覆盖会把本机刚做的作答/复习排期冲掉（表现为「刷新后待复习数又回到老数字」）。 */
   const isNewerRec = (a, b) => ((+b.ts || 0) > (+a.ts || 0));
+  /* 取一个「时间戳」来比较：数字本来就是时间戳（收藏），对象看 ts/at/updatedAt，
+     数组（手动改的答案 FIX 就是 ['C']）没有任何时间信息 → 0。
+     以前没有 ts 的记录会被云端那份无脑盖掉，表现就是「我刚改的答案，同步一下又变回原样」。 */
+  const recTsLoose = v => {
+    if (v == null) return 0;
+    if (typeof v === 'number') return v;
+    if (Array.isArray(v)) return 0;
+    if (typeof v === 'object') return Math.max(+v.ts || 0, +v.at || 0, +v.updatedAt || 0, +v.upd || 0, +v.createdAt || 0);
+    return 0;
+  };
   const put = (mem, cloudObj) => {
     if (!cloudObj) return;
     Object.keys(cloudObj).forEach(k => {
       const c = cloudObj[k], m = mem[k];
-      if (!m) { mem[k] = c; added++; return; }
-      if (c && m && c.ts != null && m.ts != null) { if (isNewerRec(m, c)) mem[k] = c; return; }
-      mem[k] = c;
+      if (m === undefined || m === null) { mem[k] = c; added++; return; }
+      const ct = recTsLoose(c), mt = recTsLoose(m);
+      if (ct && mt) { if (ct > mt) mem[k] = c; return; }   /* 两边都有时间：谁新用谁 */
+      if (ct && !mt) { mem[k] = c; return; }               /* 云端有时间、本机是老记录：用云端 */
+      return;                                              /* 都没时间（或只有本机有）：保留本机，别拿旧值盖掉刚改的 */
     });
   };
   if (s.ans) { put(ANS, d.answers); saveAns(); put(FAV, d.favs); saveFav(); }
