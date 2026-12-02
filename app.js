@@ -4019,6 +4019,62 @@ document.addEventListener('click', ev => {
   if (t) go(t.dataset.g);
 });
 
+/* 待复习数字诊断：角标（uiDueCount，数所有作答记录）与组卷（dueKeys / 首页 dueN，
+   只数还存在于题库里的题）口径不一致时，一眼看出差在哪些记录上。
+   孤儿记录＝键还在、原题已经找不到（套卷键 paper-xxx#pN，或题库被删 / 换过 id）。 */
+function dueDiagInfo(dueN) {
+  const real = realAnsKeySet();
+  let all = 0, paper = 0, ghost = 0, orphanDue = 0;
+  const sample = [];
+  let liveIds = null;
+  try { liveIds = new Set(allBanks().filter(b => b.paper).map(b => b.id)); } catch (e) { liveIds = new Set(); }
+  for (const k in ANS) {
+    const a = ANS[k]; if (!a) continue;
+    all++;
+    if (real.has(k)) continue;
+    if (/^(paper|exam)-/.test(k)) { paper++; if (sample.length < 6) sample.push(k); }
+    else { ghost++; if (sample.length < 6) sample.push(k); }
+    if (isDueToday(k)) orphanDue++;
+  }
+  return { badge: uiDueCount(), realDue: (dueN == null ? 0 : dueN), paper: paper, ghost: ghost, orphanDue: orphanDue, all: all, sample: sample, liveIds: liveIds };
+}
+function dueDiagHtml(dueN) {
+  const d = dueDiagInfo(dueN);
+  const gap = d.badge - d.realDue;
+  const dead = d.paper + d.ghost;
+  return '<div class="dueDiag" id="dueDiag" title="样例键：' + esc(d.sample.join('   ')) + '">待复习诊断：角标 <b>' + d.badge + '</b> · 实际能组卷 <b>' + d.realDue + '</b>'
+    + (gap > 0 ? '<span class="dg-bad">（差 ' + gap + '）</span>' : (gap < 0 ? '<span class="dg-bad">（角标比组卷少 ' + (-gap) + '）</span>' : ''))
+    + ' · 孤儿记录 <b>' + dead + '</b>（套卷 ' + d.paper + ' / 题库没了 ' + d.ghost + '，今天到期 ' + d.orphanDue + '）'
+    + ' · 作答记录共 ' + d.all + ' 条'
+    + (dead ? '<button class="btn tiny dg-clean" id="dueDiagClean" onclick="window.__cleanOrphanAns && window.__cleanOrphanAns()">清掉孤儿记录</button>' : '')
+    + '</div>';
+}
+/* 清理：只删「原题已经不存在」的记录；还在的套卷（LIVE_PAPER / 套卷列表里的）留着，
+   因为套卷自己的「已做 / 正确率」靠这些键。删的时候要记墓碑，否则 mergeWrite 会把它们合并回来。 */
+function cleanOrphanAns() {
+  const real = realAnsKeySet();
+  let liveIds = new Set();
+  try { liveIds = new Set(allBanks().filter(b => b.paper).map(b => b.id)); } catch (e) {}
+  const kill = [];
+  for (const k in ANS) {
+    if (!ANS[k]) continue;
+    if (real.has(k)) continue;
+    if (/^(paper|exam)-/.test(k)) {
+      const i = k.indexOf('#');
+      const bid = i > 0 ? k.slice(0, i) : k;
+      if (liveIds.has(bid)) continue;                 /* 套卷还在，保留它的统计 */
+    }
+    kill.push(k);
+  }
+  if (!kill.length) { toast('没有可清理的孤儿记录', 1600); return; }
+  kill.forEach(k => { delete ANS[k]; try { tombAdd('ans', k); } catch (e) {} });
+  try { saveAns(); } catch (e) {}
+  toast('已清掉 ' + kill.length + ' 条孤儿作答记录', 2400, 'ok');
+  render();
+}
+window.__dueDiag = dueDiagInfo;
+window.__dueDiagHtml = dueDiagHtml;
+window.__cleanOrphanAns = cleanOrphanAns;
 function renderHome() {
   QZ.bankId = null;
   $('appTitle').textContent = '刷题站';
@@ -4171,6 +4227,7 @@ function renderHome() {
       <button class="btn" id="toNotes" title="你在讲义里标记过的知识点汇总，可搜索 / 筛选 / 批量管理">📚 知识点笔记</button>
       <button class="btn" id="toUpload" title="上传题库文件（.json / 纯文本），也可以直接粘贴题目">⬆ 上传题库</button>
     </div>
+    ${dueDiagHtml(dueN)}
     <div class="toolbar sub">
       <button class="btn" id="toWrong">错题本${wrongN ? '（' + wrongN + (dueN ? ' · 待复习 ' + dueN : '') + '）' : ''}</button>
       <button class="btn" id="toFav">收藏${favN ? '（' + favN + '）' : ''}</button>
@@ -4182,6 +4239,7 @@ function renderHome() {
     ${papers.length ? `<h2 class="sec">临时套卷</h2>${paperList}` : ''}
     <h2 class="sec" id="secBanks">我的题库</h2>
     ${list || '<div class="card"><div class="empty">还没有题库，点上面的按钮加一个吧。</div></div>'}
+    ${dueDiagHtml(dueN)}
     <div class="card" style="margin-top:16px">
       <div class="name" style="font-weight:700;margin-bottom:6px">数据备份</div>
       ${backupHint()}
@@ -4204,6 +4262,7 @@ function renderHome() {
   on('toStats', () => go('#/stats'));
   on('toHelp', showHelp);
   on('toReview', () => startReview(60));
+  on('dueDiagClean', () => cleanOrphanAns());
   on('toResume', () => { if (last) startBank(last.bank.id); });
   on('expAll', exportAllData);
   on('impAll', () => $('impAllFile').click());
@@ -8285,6 +8344,7 @@ function renderCal() {
   }
 
   $('view').innerHTML = `
+    ${dueDiagHtml(dueN)}
     <div class="card" id="calFc">
       <div class="tools" style="margin-top:0">
         <span class="mini-tag">未来 14 天到期</span>

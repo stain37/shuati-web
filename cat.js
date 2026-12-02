@@ -1124,6 +1124,7 @@
     }
 
     return ''
+      + ((typeof window.__dueDiagHtml === 'function') ? window.__dueDiagHtml(dueN) : '')
       + bentoHtml
       + ((typeof firstGuideHtml === 'function') ? firstGuideHtml() : '')
       + ((BATCH || DRAG)
