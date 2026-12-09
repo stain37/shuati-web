@@ -1,0 +1,2036 @@
+/* ===== 相似题脑图（map.css，web317）=====
+   独立于皮肤：自己的配色（青 + 紫），深浅色都看得清。 */
+
+#mpWrap{
+  position:fixed; z-index:96; display:flex; flex-direction:column; overflow:hidden;
+  background:#fbfaff; color:#1f2333;
+  border:1px solid #b9e3dd; border-radius:16px;
+  box-shadow:0 26px 70px rgba(15,60,60,.22), 0 2px 8px rgba(15,60,60,.10);
+}
+body.dark #mpWrap{ background:#12161a; color:#e8eef2; border-color:#2c5a55; box-shadow:0 26px 70px rgba(0,0,0,.55); }
+
+#mpBar{
+  position:fixed; z-index:97; height:38px; display:flex; align-items:center; gap:8px; padding:0 10px;
+  background:linear-gradient(180deg,#e6fbf7,#d5f4ee); border:1px solid #a9d9d3; border-radius:12px;
+  box-shadow:0 6px 18px rgba(15,90,84,.14); font-size:13px; color:#17685f; cursor:grab; user-select:none;
+}
+body.dark #mpBar{ background:linear-gradient(180deg,#123430,#0e2a27); border-color:#2c5a55; color:#9fe4da; }
+#mpBar:active{ cursor:grabbing; }
+#mpBar .mp-grip{ font-style:normal; color:#2f9b8f; }
+#mpTitle{ font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60%; }
+#mpBar .mp-grow{ flex:1; }
+#mpBar button{ border:0; background:transparent; width:26px; height:26px; border-radius:8px; font-size:13px; color:#17685f; cursor:pointer; }
+#mpBar button:hover{ background:rgba(15,90,84,.10); }
+body.dark #mpBar button{ color:#9fe4da; }
+
+#mpStage{
+  position:relative; flex:1; overflow:hidden; border-radius:0 0 16px 16px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(124,92,255,.16) 1px, transparent 0) 0 0/22px 22px,
+    linear-gradient(180deg,#f7f5ff,#eef7f5);
+  touch-action:none;
+}
+body.dark #mpStage{ background:
+    radial-gradient(circle at 1px 1px, rgba(159,228,218,.12) 1px, transparent 0) 0 0/22px 22px,
+    linear-gradient(180deg,#101418,#0d1214); }
+
+#mpEdges{ position:absolute; left:0; top:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+#mpEdgeG path.mp-e{ fill:none; stroke:#5cc8b8; stroke-linecap:round; opacity:.85; }
+#mpEdgeG path.mp-e.tag{ stroke:#cfc6f7; stroke-dasharray:1 5; }
+body.dark #mpEdgeG path.mp-e{ stroke:#2e7d74; }
+body.dark #mpEdgeG path.mp-e.tag{ stroke:#5a4fa0; }
+
+#mpNodes{ position:absolute; left:0; top:0; width:100%; height:100%; transform-origin:0 0; }
+
+.mp-node{
+  position:absolute; transform:translate(-50%,-50%); max-width:236px; padding:9px 11px; border-radius:12px;
+  background:#fff; border:1px solid #d8d2ec; box-shadow:0 3px 14px rgba(31,35,51,.10);
+  cursor:pointer; transition:box-shadow .16s, transform .16s;
+}
+body.dark .mp-node{ background:#1a1f24; border-color:#2f3a42; box-shadow:0 2px 10px rgba(0,0,0,.35); }
+.mp-node:hover{ box-shadow:0 8px 22px rgba(31,35,51,.14); }
+.mp-node.sel{ box-shadow:0 0 0 2px rgba(124,92,255,.55), 0 14px 34px rgba(124,92,255,.22); transform:translate(-50%,-50%) scale(1.03); }
+.mp-node .mp-k{ display:block; font-style:normal; font-size:11px; letter-spacing:.02em; color:#6f6a8a; margin-bottom:4px; }
+body.dark .mp-node .mp-k{ color:#8fa0aa; }
+.mp-node .mp-t{ font-size:13px; line-height:1.5; font-weight:600; color:#1d2130; }
+.mp-node .mp-pill{
+  display:inline-block; margin-top:6px; font-size:11px; padding:1px 7px; border-radius:999px;
+  background:#e6fbf7; color:#0f7a6d; border:1px solid #bfe9e2;
+}
+body.dark .mp-node .mp-pill{ background:#12302c; color:#8fe0d4; border-color:#25514b; }
+.mp-node .mp-pill.c{ background:#efecff; color:#5a49c8; border-color:#d9d2ff; }
+body.dark .mp-node .mp-pill.c{ background:#221c3d; color:#b9aef7; border-color:#3b3268; }
+
+.mp-node.center{ background:linear-gradient(180deg,#fff,#f7f4ff); border-color:#cfc6f7; min-width:220px; }
+body.dark .mp-node.center{ background:linear-gradient(180deg,#171b2c,#12161f); border-color:#3b3268; }
+.mp-node.center .mp-t{ font-weight:700; font-size:14px; }
+.mp-node.tag{ max-width:200px; background:#f4f1ff; border-color:#ded6ff; padding:7px 11px; }
+body.dark .mp-node.tag{ background:#1a1730; border-color:#3b3268; }
+.mp-node.tag .mp-t{ font-size:12.5px; color:#5a49c8; }
+body.dark .mp-node.tag .mp-t{ color:#b9aef7; }
+
+#mpRz{
+  position:fixed; z-index:97; width:18px; height:18px; cursor:nwse-resize; opacity:.5;
+  background:linear-gradient(135deg,transparent 46%,#2f9b8f 48%,#2f9b8f 54%,transparent 56%);
+}
+#mpRz:hover{ opacity:.9; }
+
+#mpChip{
+  position:fixed; right:18px; bottom:18px; z-index:96; padding:9px 14px; border-radius:999px;
+  background:linear-gradient(180deg,#e6fbf7,#d5f4ee); border:1px solid #a9d9d3; color:#17685f;
+  font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 10px 26px rgba(15,90,84,.20);
+}
+body.dark #mpChip{ background:#123430; border-color:#2c5a55; color:#9fe4da; }
+
+@media (max-width: 720px){
+  #mpWrap{ border-radius:12px; }
+  .mp-node{ max-width:180px; }
+  .mp-node .mp-t{ font-size:12.5px; }
+}
+
+.sim-maprow{display:flex;align-items:center;gap:8px;padding:8px 12px 2px;border-top:1px dashed #d9d3ec;margin-top:6px}
+
+/* ===== web319：布局下拉 / 最大化按钮 / 二分预览 / 聚焦辉光 ===== */
+#mpBar select#mpLayout{
+  height:24px; margin:0 6px 0 0; padding:0 6px; border-radius:8px; font-size:12px;
+  border:1px solid #a9d9d3; background:#fff; color:#17685f; cursor:pointer; outline:none;
+}
+body.dark #mpBar select#mpLayout{ background:#12302c; border-color:#2c5a55; color:#9fe4da; }
+#mpBar button#mpMax{ font-size:12px; }
+
+.mp-e{ transition:stroke-width .18s ease, opacity .18s ease; }
+.mp-e.sim{ stroke:#5cc8b8; }
+.mp-e.tag{ stroke:#b9aef7; stroke-dasharray:3 5; }
+.mp-e.hot{ filter:drop-shadow(0 0 6px rgba(92,200,184,.55)); }
+.mp-e.tag.hot{ filter:drop-shadow(0 0 6px rgba(146,124,247,.55)); }
+
+.mp-node{ transition:left .32s cubic-bezier(.22,.61,.36,1), top .32s cubic-bezier(.22,.61,.36,1), opacity .22s ease, box-shadow .18s ease; }
+.mp-node.sel{ box-shadow:0 0 0 2px rgba(124,92,255,.55), 0 16px 40px rgba(124,92,255,.26); }
+
+#mpSnap{
+  position:fixed; z-index:120; border-radius:16px; pointer-events:none;
+  background:linear-gradient(180deg,rgba(46,196,182,.16),rgba(46,196,182,.26));
+  border:2px dashed rgba(18,179,160,.85);
+  box-shadow:inset 0 0 70px rgba(18,179,160,.20), 0 18px 50px rgba(15,90,84,.16);
+  display:flex; align-items:flex-end; justify-content:center; padding-bottom:22px;
+}
+#mpSnap::after{
+  content:attr(data-tip); font-size:13.5px; font-weight:700; color:#0b6f64;
+  background:rgba(255,255,255,.94); padding:6px 14px; border-radius:999px;
+  box-shadow:0 8px 20px rgba(15,90,84,.18);
+}
+body.dark #mpSnap{ background:rgba(46,196,182,.14); }
+body.dark #mpSnap::after{ background:#123430; color:#9fe4da; }
+
+/* web319：深色皮肤下正文颜色（原来只给了 .mp-k 的深色分支，题干在深色卡上几乎看不见） */
+body.dark .mp-node .mp-t{ color:#e8eef7; }
+body.dark .mp-node.center .mp-t{ color:#f2f5fb; }
+body.dark .mp-node.tag .mp-t{ color:#c8bdf8; }
+body.dark .mp-node.sel{ box-shadow:0 0 0 2px rgba(140,116,255,.62), 0 16px 40px rgba(90,73,200,.34); }
+
+/* ================= 知识组（web320） ================= */
+#mpGroups{height:24px;padding:0 8px;border-radius:8px;border:1px solid #a9d9d3;background:#fff;color:#17685f;font-size:12px;cursor:pointer}
+#mpGroups.on{background:#e6f7f4;border-color:#5cc8b8}
+#mpGrp{position:absolute;z-index:5;right:8px;top:34px;width:320px;background:#fff;border:1px solid #d9d3ec;border-radius:12px;
+  box-shadow:0 18px 44px rgba(31,35,51,.18);padding:8px;font-size:12.5px;color:#2a2b3a;display:none}
+#mpGrp.show{display:block}
+.mp-ghead{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.mp-ghead input{flex:1;height:26px;border:1px solid #d9d3ec;border-radius:8px;padding:0 8px;font-size:12.5px;outline:none}
+.mp-ghead button{height:26px;padding:0 8px;border-radius:8px;border:1px solid #d9d3ec;background:#fff;cursor:pointer;font-size:12px}
+.mp-ghead button.prim{background:#e6f7f4;border-color:#5cc8b8;color:#0e6b60;font-weight:600}
+#mpGList{max-height:300px;overflow:auto;margin:2px 0}
+.mp-grow2{display:flex;align-items:center;gap:6px;padding:6px 7px;border-radius:9px;cursor:pointer}
+.mp-grow2:hover{background:#f6f5fb}
+.mp-grow2.on{background:#eef9f6}
+.mp-grow2 b{display:block;font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.mp-grow2 .muted2{display:block;font-size:11px;color:#8a86a0}
+.mp-grow2 .gmain{flex:1;min-width:0}
+.mp-grow2 .gst{width:14px;text-align:center;color:#c9c4dd;font-size:12px}
+.mp-grow2 .gst.on{color:#e0952a}
+.mp-grow2 .gmore{opacity:0;border:0;background:transparent;cursor:pointer;color:#8a86a0;font-size:13px;width:18px}
+.mp-grow2:hover .gmore{opacity:1}
+#mpGFoot{display:flex;align-items:center;justify-content:space-between;border-top:1px dashed #ece7f8;padding-top:6px;color:#8a86a0;font-size:11.5px}
+#mpGMenu{position:fixed;z-index:9;min-width:130px;background:#fff;border:1px solid #e6e0f5;border-radius:10px;
+  box-shadow:0 14px 34px rgba(31,35,51,.18);padding:4px;display:none}
+#mpGMenu.show{display:block}
+#mpGMenu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 9px;border-radius:7px;cursor:pointer;font-size:12.5px;color:#2a2b3a}
+#mpGMenu button:hover{background:#f4f1fe}
+#mpGMenu button.bad{color:#c0392b}
+/* 一键分组弹窗 */
+#mpAg{position:fixed;z-index:220;inset:0;background:rgba(20,24,38,.42);display:none;align-items:center;justify-content:center}
+#mpAg.show{display:flex}
+.mp-agbox{width:min(560px,92vw);max-height:84vh;background:#fff;border-radius:16px;box-shadow:0 30px 80px rgba(20,24,38,.32);
+  display:flex;flex-direction:column;overflow:hidden;color:#2a2b3a}
+.mp-aghd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #f0ecfa;font-weight:600;font-size:13.5px}
+.mp-aghd .sp{flex:1}
+.mp-aghd button{border:0;background:transparent;font-size:16px;cursor:pointer;color:#8a86a0}
+.mp-agbd{padding:12px 14px;overflow:auto;font-size:12.5px}
+.mp-agbd label{display:block;margin:0 0 4px;color:#6f6a8a;font-size:11.5px}
+.mp-agbd select,.mp-agbd textarea{width:100%;border:1px solid #d9d3ec;border-radius:9px;padding:7px 9px;font-size:12.5px;outline:none;font-family:inherit}
+.mp-agbd textarea{height:64px;resize:vertical;margin-bottom:10px}
+.mp-agprev{border:1px dashed #e0daf2;border-radius:10px;padding:8px;min-height:70px;background:#fbfaff}
+.mp-agrow{display:flex;gap:8px;align-items:baseline;padding:4px 2px;border-bottom:1px dashed #f0ecfa;font-size:12px}
+.mp-agrow:last-child{border:0}
+.mp-agrow b{min-width:90px;color:#3b3552}
+.mp-agrow span{color:#8a86a0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-agft{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #f0ecfa}
+.mp-agft button{height:32px;padding:0 14px;border-radius:9px;border:1px solid #d9d3ec;background:#fff;cursor:pointer;font-size:12.5px}
+.mp-agft button.prim{background:#17685f;border-color:#17685f;color:#fff;font-weight:600}
+body.dark #mpGroups{background:#12202a;border-color:#2b4a4a;color:#9fe6da}
+body.dark #mpGrp{background:#141a26;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-ghead input{background:#0e1420;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-ghead button{background:#182034;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-grow2:hover{background:#1a2233}
+body.dark .mp-grow2.on{background:#12312d}
+body.dark .mp-grow2 b{color:#e8eef7}
+body.dark #mpGMenu,body.dark .mp-agbox{background:#141a26;border-color:#2c3448;color:#dbe2ee}
+body.dark #mpGMenu button{color:#dbe2ee}
+body.dark #mpGMenu button:hover{background:#1c2537}
+body.dark .mp-agbd select,body.dark .mp-agbd textarea{background:#0e1420;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-agprev{background:#101725;border-color:#2c3448}
+body.dark .mp-aghd,body.dark .mp-agft{border-color:#242c3d}
+
+body.dark .mp-agft button{background:#182034;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-agft button.prim{background:#17685f;border-color:#17685f;color:#fff}
+body.dark .mp-agrow b{color:#dbe2ee}
+body.dark .mp-agrow span,body.dark .mp-agrow i{color:#8f9bb0}
+body.dark .mp-aghd{color:#e8eef7}
+
+#mpBar{flex-wrap:nowrap}
+#mpTitle{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mpGroups{flex:0 0 auto;padding:0 6px}
+#mpGrp{top:40px}
+
+/* ================= 小笔记 / 拖入 / 搜索（web321） ================= */
+#mpFind{position:absolute;left:10px;top:10px;z-index:4;display:flex;align-items:center;gap:6px}
+#mpFind input{width:190px;height:28px;border-radius:9px;border:1px solid #cfc9e6;background:rgba(255,255,255,.94);
+  padding:0 9px;font-size:12.5px;outline:none;color:#2a2b3a}
+#mpFind input:focus{border-color:#7c6cf0;box-shadow:0 0 0 3px rgba(124,108,240,.12)}
+#mpFindPop{position:absolute;left:10px;top:44px;z-index:6;width:300px;max-height:300px;overflow:auto;
+  background:#fff;border:1px solid #e6e0f5;border-radius:10px;box-shadow:0 16px 42px rgba(31,35,51,.18);padding:6px;display:none}
+#mpFindPop.show{display:block}
+#mpFindPop .fgrp{font-size:11px;color:#8a86a0;padding:6px 6px 2px}
+#mpFindPop .frow{padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;color:#2a2b3a;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mpFindPop .frow:hover{background:#f4f1fe}
+#mpFindPop .frow.hi{background:#fff6e6}
+.mp-note{position:absolute;left:0;top:0;width:212px;background:#fff9e2;border:1px solid #f0dca8;border-radius:12px;
+  box-shadow:0 10px 26px rgba(120,96,20,.14);font-size:12.5px;color:#4a3f1f;overflow:hidden;cursor:default}
+.mp-note .nh{display:flex;align-items:center;gap:6px;padding:7px 9px;background:rgba(240,220,168,.42);cursor:grab;font-size:12px;color:#8a6f1f;min-height:28px}
+.mp-note .nh b{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:16px}
+.mp-note .nh i{opacity:.6}
+.mp-note .nb{padding:6px 9px 9px;line-height:1.6;word-break:break-word}
+.mp-note .nb:empty:before{content:'双击写点什么：口诀、易混点、判断依据…';color:#b3a06a}
+.mp-note .nb h3,.mp-note .nb h4{margin:4px 0 2px;font-size:13px}
+.mp-note .nb ul{margin:2px 0 2px 16px;padding:0}
+.mp-note .nb li{margin:1px 0}
+.mp-note .nb code{background:rgba(240,220,168,.55);border-radius:4px;padding:0 3px;font-size:11.5px}
+.mp-note .nb blockquote{margin:3px 0;padding:2px 0 2px 8px;border-left:3px solid #e6cf8f;color:#6f5f2f}
+.mp-note .nb mark{background:#ffe9a8}
+.mp-note .nx{position:absolute;right:4px;top:4px;border:0;background:transparent;color:#a08b46;cursor:pointer;font-size:12px;opacity:0}
+.mp-note:hover .nx{opacity:1}
+/* 笔记编辑弹窗 */
+#mpNoteEd{position:fixed;inset:0;z-index:230;background:rgba(20,24,38,.42);display:none;align-items:center;justify-content:center}
+#mpNoteEd.show{display:flex}
+.mp-nebox{width:min(560px,92vw);background:#fff;border-radius:14px;box-shadow:0 30px 80px rgba(20,24,38,.32);
+  display:flex;flex-direction:column;overflow:hidden;color:#2a2b3a}
+.mp-nehd{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #f0ecfa;font-weight:600;font-size:13px}
+.mp-nehd .sp{flex:1}
+.mp-nehd button{border:0;background:transparent;font-size:15px;cursor:pointer;color:#8a86a0}
+#mpNeTa{height:180px;min-height:120px;max-height:220px;border:1px solid #d9d3ec;border-radius:10px;margin:10px 14px;padding:8px 10px;
+  font-family:inherit;font-size:13px;line-height:1.6;resize:vertical;outline:none}
+.mp-neft{display:flex;gap:8px;justify-content:flex-end;padding:0 14px 12px}
+.mp-neft button{height:30px;padding:0 13px;border-radius:9px;border:1px solid #d9d3ec;background:#fff;cursor:pointer;font-size:12.5px}
+.mp-neft button.prim{background:#17685f;border-color:#17685f;color:#fff;font-weight:600}
+/* 拖入：悬停秒数 + 亮闪虚线 */
+#mpWrap.dzhover::after{content:'';position:absolute;inset:0;border-radius:16px;border:2px dashed #2ec4b6;pointer-events:none;
+  animation:dzhot 1.15s infinite;box-shadow:inset 0 0 46px rgba(46,196,182,.20),0 0 24px rgba(46,196,182,.32);z-index:8}
+#mpWrap.dzhot::after{animation:none;border-style:solid;border-color:#12b3a0;
+  box-shadow:inset 0 0 60px rgba(18,179,160,.28),0 0 34px rgba(18,179,160,.45)}
+@keyframes dzhot{0%,100%{opacity:.35}50%{opacity:1}}
+#mpHoldBox{display:flex;align-items:center;gap:4px;font-size:11px;color:#5d6b7a;white-space:nowrap;padding:0 2px}
+#mpHoldBox input{width:38px;height:22px;border:1px solid #cfc9e6;border-radius:6px;text-align:center;font-size:11.5px;outline:none}
+body.dark #mpFind input{background:rgba(20,26,38,.92);border-color:#33405a;color:#dbe2ee}
+body.dark #mpFindPop{background:#141a26;border-color:#2c3448;color:#dbe2ee}
+body.dark #mpFindPop .frow{color:#dbe2ee}
+body.dark #mpFindPop .frow:hover{background:#1c2537}
+body.dark .mp-note{background:#2a2418;border-color:#4a3f22;color:#e8dfc4}
+body.dark .mp-note .nh{background:rgba(120,96,30,.55);color:#f0dfa8}
+body.dark .mp-note .nh b{color:#f5e7b8}
+body.dark .mp-note .nb:empty:before{color:#8a7a4a}
+body.dark .mp-nebox{background:#141a26;color:#dbe2ee}
+body.dark #mpNeTa{background:#0e1420;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-neft button{background:#182034;border-color:#2c3448;color:#dbe2ee}
+
+.mp-probe{position:absolute;left:50%;transform:translateX(-50%);top:-30px;height:22px;padding:0 9px;border-radius:11px;
+  border:1px solid #b9aef7;background:#fff;color:#5a4bd6;font-size:11.5px;cursor:pointer;white-space:nowrap;z-index:3}
+.mp-probe:hover{background:#f3efff}
+body.dark .mp-probe{background:#1b2334;border-color:#4a3f8a;color:#bdb2ff}
+
+.mv-map{height:22px;padding:0 6px;margin-left:6px;font-size:12px}
+
+/* 邻居弱光：连着选中节点的那几块也发一点光，比中心弱一档 */
+.mp-node.near{box-shadow:0 0 0 1px rgba(124,92,255,.22),0 10px 26px rgba(124,92,255,.16),0 0 18px rgba(92,200,184,.18)}
+body.dark .mp-node.near{box-shadow:0 0 0 1px rgba(140,116,255,.30),0 10px 26px rgba(140,116,255,.20),0 0 20px rgba(92,200,184,.20)}
+
+/* ---------- 知识点工作台（web323） ---------- */
+.mp-kp{position:absolute;right:0;top:0;bottom:0;width:380px;background:#fff;border-left:1px solid #e3def4;
+  box-shadow:-12px 0 30px rgba(31,35,51,.10);display:none;flex-direction:column;z-index:6;font-size:13px}
+.mp-kp.show{display:flex}
+.mp-kp.full{width:100%;border-left:0}
+.mp-kph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #eee9fa}
+.mp-kph b{font-size:14px}
+.mp-kcnt{color:#8a86a0;font-size:11.5px}
+.mp-kico{border:1px solid #ddd6f2;background:#fff;border-radius:8px;width:26px;height:26px;line-height:1;color:#6a6580}
+.mp-kpq{display:flex;gap:6px;padding:8px 12px}
+.mp-kpq input{flex:1;min-width:0;height:30px;border:1px solid #e2ddf3;border-radius:8px;padding:0 9px;font-size:12.5px}
+.mp-kbtn{height:30px;padding:0 10px;border:1px solid #ddd6f2;border-radius:8px;background:#f7f5ff;color:#5a5372;font-size:12.5px}
+.mp-kpl{flex:1 1 auto;overflow:auto;padding:2px 8px 6px}
+.mp-kq{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:8px;cursor:pointer}
+.mp-kq:hover{background:#f5f2ff}
+.mp-kq i{color:#8a86a0;font-style:normal;font-size:11.5px;min-width:16px;text-align:right}
+.mp-kq b{font-weight:600;font-size:12.5px;line-height:1.5;color:#2b3146}
+.mp-kempty{color:#8a86a0;padding:14px 10px;font-size:12.5px}
+.mp-kpp{display:flex;align-items:center;justify-content:center;gap:10px;padding:4px 10px 8px;color:#6a6580;font-size:12px}
+.mp-kpp button[disabled]{opacity:.45}
+.mp-kpsub{padding:6px 12px 2px;color:#8a86a0;font-size:11.5px;border-top:1px solid #f0ecfa}
+.mp-kpmd{height:120px;margin:6px 12px;border:1px solid #e2ddf3;border-radius:10px;padding:8px 10px;font-size:12.5px;font-family:inherit;resize:vertical}
+.mp-kprev{margin:0 12px 12px;padding:10px 12px;border:1px dashed #e2ddf3;border-radius:10px;min-height:56px;font-size:12.5px;overflow:auto}
+.mp-kprev h1{font-size:15px;margin:6px 0}
+.mp-kprev h2{font-size:13.5px;margin:8px 0 4px}
+.mp-kprev p{margin:4px 0;line-height:1.65}
+.mp-kprev ul,.mp-kprev ol{margin:4px 0 4px 18px}
+.mp-kprev blockquote{margin:4px 0;padding-left:8px;border-left:3px solid #d9d2f3;color:#5f5a78}
+.mp-kprev code{background:#f2efff;padding:0 4px;border-radius:4px}
+.mp-kprev mark{background:#fff2a8}
+body.dark .mp-kp{background:#121826;border-left-color:#232a3c;box-shadow:-12px 0 30px rgba(0,0,0,.35)}
+body.dark .mp-kph{border-bottom-color:#232a3c}
+body.dark .mp-kph b{color:#e8eef7}
+body.dark .mp-kpq input,body.dark .mp-kpmd{background:#0f1522;border-color:#28304a;color:#dbe2ee}
+body.dark .mp-kbtn{background:#182034;border-color:#2c3448;color:#dbe2ee}
+body.dark .mp-kq b{color:#dbe2ee}
+body.dark .mp-kq:hover{background:#182238}
+body.dark .mp-kprev{border-color:#28304a;color:#c9d2e2}
+body.dark .mp-kprev blockquote{color:#9aa5bb;border-left-color:#3a4460}
+body.dark .mp-kprev code{background:#1b2438}
+
+/* 小笔记：最小化按钮 / 小方块 / 拖宽把手 */
+.mp-note .nh .nm{border:0;background:transparent;color:#b09a5e;font-size:14px;line-height:1;padding:0 2px;cursor:pointer}
+.mp-note .nh .nm:hover{color:#8a6f2e}
+.mp-note .nrz{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:col-resize;border-radius:0 12px 12px 0}
+.mp-note .nrz:hover{background:linear-gradient(90deg,rgba(0,0,0,0),rgba(200,160,60,.25))}
+.mp-chip{position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);border-radius:10px;background:#fdf3cf;
+  border:1px solid #eadfb4;box-shadow:0 6px 16px rgba(31,35,51,.16);display:flex;align-items:center;justify-content:center;
+  font-size:16px;cursor:grab;user-select:none;z-index:2}
+.mp-chip:hover{box-shadow:0 8px 20px rgba(31,35,51,.22)}
+body.dark .mp-chip{background:#3a3218;border-color:#5a4c22;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+body.dark .mp-note .nh .nm{color:#c9b06a}
+
+.mp-note .nh{position:relative;padding-right:46px}
+.mp-note .nh .nx{position:absolute;right:6px;top:6px}
+.mp-note .nh .nm{position:absolute;right:32px;top:5px}
+
+.mp-note .nh .nx{font-size:15px;line-height:1;opacity:.72;color:#a08b46}
+.mp-note .nh .nx:hover{opacity:1;color:#d9534f}
+.mp-note .nrz{top:36px;width:6px}
+
+#mpKp.full{position:fixed;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);
+  width:min(1000px,92vw);height:min(84vh,880px);border-radius:18px;border:1px solid #e3def4;
+  box-shadow:0 30px 80px rgba(20,24,38,.28);z-index:100}
+body.dark #mpKp.full{border-color:#28304a;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#mpKpMask{position:fixed;inset:0;background:rgba(20,24,38,.34);z-index:99;display:none}
+#mpKpMask.show{display:block}
+
+.mp-kq span{display:block;min-width:0}
+.mp-kq em{display:block;font-style:normal;color:#8a86a0;font-size:11px;margin-top:2px}
+body.dark .mp-kq em{color:#8f9bb0}
+
+#mpKp.full .mp-kpl{flex:0 0 auto;max-height:44%}
+#mpKp.full .mp-kpmd{height:150px}
+#mpKp.full .mp-kprev{flex:1 1 auto;overflow:auto}
+#mpKp.full .mp-kph b{font-size:15px}
+
+/* 右键菜单 / 固定 / 拖动中 */
+#mpCtx{position:fixed;z-index:130;display:none;min-width:186px;padding:6px;background:#fff;border:1px solid #e5e0f2;
+  border-radius:12px;box-shadow:0 18px 44px rgba(31,35,51,.18);font-size:13px}
+#mpCtx.show{display:block}
+#mpCtx button{display:block;width:100%;text-align:left;padding:7px 10px;border:0;background:transparent;border-radius:8px;font-size:13px;color:#2b3146}
+#mpCtx button:hover{background:#f4f1fe}
+#mpCtx button[disabled]{color:#b6b1c6;cursor:not-allowed;background:transparent}
+#mpCtx .danger{color:#c0392b}
+#mpCtx .sep{height:1px;background:#f0ecfa;margin:4px 2px}
+body.dark #mpCtx{background:#161b26;border-color:#2a3244;box-shadow:0 18px 44px rgba(0,0,0,.5)}
+body.dark #mpCtx button{color:#dbe2ee}
+body.dark #mpCtx button:hover{background:#1c2434}
+.mp-node.pinned{border-style:dashed;box-shadow:0 0 0 1px rgba(124,92,255,.25),0 3px 14px rgba(31,35,51,.10)}
+.mp-node.dragging{transition:none;box-shadow:0 14px 34px rgba(31,35,51,.20)}
+#mpBack{width:26px;height:24px;border:1px solid #cfd6ea;background:#fff;border-radius:7px;color:#4a5570;font-size:13px;line-height:1}
+#mpBack:hover{border-color:#b9adf5;color:#5b47d6}
+
+/* ---- 换中心题弹窗 ---- */
+#mpPick{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:210;
+  background:rgba(20,24,38,.34);backdrop-filter:blur(2px)}
+#mpPick.show{display:flex}
+#mpPick .mp-pk{width:min(620px,92vw);max-height:72vh;display:flex;flex-direction:column;background:#fff;
+  border-radius:18px;border:1px solid #e6e2f2;box-shadow:0 30px 80px rgba(20,24,38,.28);overflow:hidden}
+body.dark #mpPick .mp-pk{background:#1b2030;border-color:#2a3148}
+#mpPick .mp-pkh{display:flex;align-items:center;gap:8px;padding:13px 14px 10px;font-size:14px;color:#2b2b3c}
+body.dark #mpPick .mp-pkh{color:#e7e9f5}
+#mpPick .mp-pkh b{flex:1}
+#mpPick .mp-pkx{border:0;background:none;font-size:15px;color:#8b8fa3;cursor:pointer}
+#mpPick .mp-pkbar{display:flex;gap:8px;padding:0 14px 10px}
+#mpPick .mp-pkq{flex:1;height:36px;border:1px solid #e2ddf2;border-radius:10px;padding:0 11px;font-size:13px;background:#fff}
+body.dark #mpPick .mp-pkq{background:#151a28;border-color:#2a3148;color:#e7e9f5}
+#mpPick .mp-pkai{height:36px;padding:0 11px;border-radius:10px;border:1px solid #e2ddf2;background:#f7f5ff;font-size:12px;color:#6b5bd6;cursor:pointer}
+#mpPick .mp-pkai.on{background:#7c5cff;color:#fff;border-color:#7c5cff}
+#mpPick .mp-pkl{flex:1;overflow:auto;padding:0 8px 10px}
+#mpPick .mp-pkitem{position:relative;padding:9px 10px;border-radius:10px;cursor:pointer}
+#mpPick .mp-pkitem:hover{background:#f5f3ff}
+body.dark #mpPick .mp-pkitem:hover{background:#232a3d}
+#mpPick .mp-pkitem.cur{background:#efe9ff}
+#mpPick .mp-pkitem.dis{opacity:.55;cursor:not-allowed}
+#mpPick .mp-pkt{font-size:13px;color:#2b2b3c;line-height:1.5}
+body.dark #mpPick .mp-pkt{color:#e7e9f5}
+#mpPick .mp-pkm{margin-top:3px;font-size:11px;color:#9a97ad}
+#mpPick .mp-pkcur{position:absolute;right:10px;top:10px;font-size:10px;color:#7c5cff;font-style:normal}
+#mpPick .mp-pkempty{padding:26px 10px;text-align:center;color:#9a97ad;font-size:13px}
+
+/* ---- 资料柜 ---- */
+#mpFiles{position:absolute;left:12px;bottom:64px;width:196px;background:#fff;border:1px solid #e6e2f2;
+  border-radius:14px;box-shadow:0 14px 36px rgba(20,24,38,.14);z-index:74;overflow:hidden}
+body.dark #mpFiles{background:#1b2030;border-color:#2a3148}
+#mpFiles .mfh{display:flex;align-items:center;gap:6px;padding:8px 9px;font-size:12px;color:#4a4a63;border-bottom:1px solid #f0edf8}
+body.dark #mpFiles .mfh{color:#dfe1f0;border-color:#252c40}
+#mpFiles .mfh b{font-size:12px}
+#mpFiles .mfc{font-size:10px;color:#9a97ad;background:#f3f1fb;border-radius:7px;padding:1px 5px}
+#mpFiles .mfg{flex:1}
+#mpFiles .mfh button{border:0;background:none;font-size:13px;color:#8b8fa3;cursor:pointer;padding:0 2px}
+#mpFiles .mfl{max-height:198px;overflow:auto;padding:4px}
+#mpFiles.min .mfl{display:none}
+#mpFiles .mfrow{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:9px;cursor:pointer;font-size:11px;color:#3c3c50}
+body.dark #mpFiles .mfrow{color:#dfe1f0}
+#mpFiles .mfrow:hover{background:#f5f3ff}
+#mpFiles .mfi{font-style:normal;font-size:9px;color:#fff;background:#7c5cff;border-radius:4px;padding:1px 4px;flex:0 0 auto}
+#mpFiles .mfn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mpFiles .mfs{font-size:10px;color:#a3a0b5;flex:0 0 auto}
+#mpFiles .mfd{border:0;background:none;color:#b9b6c9;font-size:11px;cursor:pointer;opacity:0}
+#mpFiles .mfrow:hover .mfd{opacity:1}
+#mpFiles .mfe{padding:14px 10px;font-size:11px;color:#a3a0b5;text-align:center;line-height:1.6}
+
+/* ---- 预览卡 ---- */
+#mpPv{position:absolute;left:18px;bottom:150px;width:min(430px,46vw);height:min(520px,62vh);
+  display:none;flex-direction:column;background:#fff;border:1px solid #e6e2f2;border-radius:14px;
+  box-shadow:0 22px 60px rgba(20,24,38,.22);z-index:120;overflow:hidden}
+#mpPv.show{display:flex}
+body.dark #mpPv{background:#1b2030;border-color:#2a3148}
+#mpPv .mpvh{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid #f0edf8;font-size:12px;color:#3c3c50}
+body.dark #mpPv .mpvh{color:#dfe1f0;border-color:#252c40}
+#mpPv .mpvz{width:12px;height:12px;border-radius:4px;background:linear-gradient(135deg,#7c5cff,#59c9c2)}
+#mpPv .mpvh b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mpPv .mpvh button{border:0;background:none;font-size:13px;color:#8b8fa3;cursor:pointer}
+#mpPv .mpvb{flex:1;overflow:auto;background:#faf9fe;display:flex;align-items:flex-start;justify-content:center}
+#mpPv .mppi{max-width:100%;display:block}
+#mpPv .mppe{width:100%;height:100%;border:0;background:#fff}
+#mpPv .mppx{font-size:12px;color:#9a97ad;padding:26px 14px;text-align:center}
+
+/* ---- 放大 ---- */
+#mpVw{position:fixed;inset:0;display:none;flex-direction:column;background:rgba(226,228,236,.96);z-index:260}
+#mpVw.show{display:flex}
+#mpVw .mpvwh{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-bottom:1px solid #e6e2f2;font-size:13px;color:#3c3c50}
+#mpVw .mpvwh b{flex:1;font-weight:600}
+#mpVw .mpvwh a{font-size:12px;color:#6b5bd6;text-decoration:none}
+#mpVw .mpvwh button{border:0;background:none;font-size:16px;color:#8b8fa3;cursor:pointer}
+#mpVw .mpvwb{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:18px}
+#mpVw .mppi{max-width:100%;max-height:calc(100vh - 90px);display:block;border-radius:8px;box-shadow:0 18px 50px rgba(20,24,38,.18)}
+#mpVw .mppe{width:100%;height:100%;border:0;background:#fff;border-radius:8px}
+
+/* ---- 考点附件 ---- */
+.mp-kpatt{display:flex;flex-wrap:wrap;gap:6px;padding:2px 10px 8px}
+.mp-kpatt .mp-kat{display:flex;align-items:center;gap:5px;max-width:100%;padding:3px 6px;border:1px solid #eee7fb;
+  border-radius:9px;background:#fbfaff;font-size:11px;color:#4a4a63;cursor:pointer}
+body.dark .mp-kpatt .mp-kat{background:#1a2030;border-color:#2a3148;color:#dfe1f0}
+.mp-kpatt .mp-kath{width:26px;height:26px;object-fit:cover;border-radius:6px}
+.mp-kpatt .mp-kati{font-style:normal;font-size:9px;color:#fff;background:#7c5cff;border-radius:4px;padding:1px 4px}
+.mp-kpatt .mp-katn{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-kpatt .mp-katx{border:0;background:none;color:#b9b6c9;font-size:11px;cursor:pointer;padding:0 2px}
+.mp-kpatt .mp-kat.pick{min-width:150px}
+.mp-kpatt .mp-kat.pick .mp-katc{margin-left:auto;color:#7c5cff;font-size:11px}
+.mp-kpatt .mp-kat.pick.on{background:#efe9ff}
+.mp-kpatt .mp-kat.done{justify-content:center;color:#7c5cff;background:#f3f0ff}
+.mp-kpatt .mp-kpa0{font-style:normal;font-size:11px;color:#a3a0b5;padding:2px 2px 4px}
+.mp-kpaf{display:flex;align-items:center;gap:8px;padding:0 10px 10px}
+.mp-kpah{font-style:normal;font-size:10px;color:#a3a0b5;font-weight:400}
+/* ---- AI 分析考点 ---- */
+#mpAi{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:230;
+  background:rgba(20,24,38,.32);backdrop-filter:blur(2px)}
+#mpAi.show{display:flex}
+#mpAi .mp-ai{width:min(600px,92vw);max-height:80vh;display:flex;flex-direction:column;background:#fff;
+  border-radius:18px;border:1px solid #e6e2f2;box-shadow:0 30px 80px rgba(20,24,38,.28);overflow:hidden}
+body.dark #mpAi .mp-ai{background:#1b2030;border-color:#2a3148}
+#mpAi .mp-aih{display:flex;align-items:center;padding:13px 14px 9px;font-size:14px;color:#2b2b3c}
+#mpAi .mp-aih b{flex:1}
+body.dark #mpAi .mp-aih{color:#e7e9f5}
+#mpAi .mp-aix{border:0;background:none;font-size:15px;color:#8b8fa3;cursor:pointer}
+#mpAi .mp-aic{padding:0 14px;overflow:auto}
+#mpAi .mp-ais{font-size:12px;color:#7b7890;margin:6px 0}
+#mpAi .mp-ait{width:100%;min-height:72px;border:1px solid #e2ddf2;border-radius:10px;padding:8px 10px;font-size:13px;resize:vertical}
+body.dark #mpAi .mp-ait{background:#151a28;border-color:#2a3148;color:#e7e9f5}
+#mpAi .mp-aif{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 10px}
+#mpAi .mp-aiff{display:flex;align-items:center;gap:5px;font-size:12px;color:#4a4a63;padding:3px 7px;border:1px solid #eee7fb;border-radius:8px}
+body.dark #mpAi .mp-aiff{color:#dfe1f0;border-color:#2a3148}
+#mpAi .mp-aif2{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px}
+#mpAi .mp-kbtn.pri{background:#6f5cf0;color:#fff;border-color:#6f5cf0}
+
+/* ---- 富文本编辑器 ---- */
+.mp-rtew{display:flex;flex-direction:column;flex:0 0 auto;border-top:1px solid #f0edf8}
+body.dark .mp-rtew{border-color:#252c40}
+.mp-rtebar{display:flex;align-items:center;gap:2px;padding:4px 8px;background:#fbfaff;border-bottom:1px solid #f0edf8}
+body.dark .mp-rtebar{background:#171d2b;border-color:#252c40}
+.mp-rtebar button{width:24px;height:22px;border:0;border-radius:5px;background:none;color:#5b5b74;font-size:12px;cursor:pointer;line-height:1}
+.mp-rtebar button:hover{background:#efe9ff;color:#6b5bd6}
+.mp-rtebar .mp-rseg{width:1px;height:14px;background:#e8e4f4;margin:0 3px}
+.mp-rte{outline:none;min-height:120px;max-height:190px;overflow:auto;padding:9px 11px;font-size:13px;line-height:1.7;color:#2b2b3c;background:#fff}
+body.dark .mp-rte{background:#151a28;color:#e7e9f5}
+.mp-rte:empty:before{content:attr(data-ph);color:#b3b0c2;white-space:pre-line}
+.mp-rte h2{font-size:15px;margin:6px 0 4px}
+.mp-rte h3{font-size:13.5px;margin:5px 0 3px}
+.mp-rte blockquote{margin:4px 0;padding:2px 8px;border-left:3px solid #d9d2f7;color:#6b6880}
+.mp-rte pre{margin:4px 0;padding:6px 8px;background:#f5f3fb;border-radius:8px;font-size:12px;overflow:auto}
+/* ---- / 块菜单 ---- */
+#mpSlash{position:fixed;display:none;flex-direction:column;min-width:132px;padding:5px;background:#fff;
+  border:1px solid #e6e2f2;border-radius:12px;box-shadow:0 16px 40px rgba(20,24,38,.18);z-index:240}
+#mpSlash.show{display:flex}
+#mpSlash button{border:0;background:none;text-align:left;padding:6px 9px;font-size:12px;color:#3c3c50;border-radius:7px;cursor:pointer}
+#mpSlash button:hover{background:#f3f0ff;color:#6b5bd6}
+body.dark #mpSlash{background:#1b2030;border-color:#2a3148}
+body.dark #mpSlash button{color:#dfe1f0}
+
+.mp-kp{overflow:auto}
+.mp-kp .mp-kprev{min-height:64px;max-height:200px}
+.mp-kp .mp-kpl{max-height:34vh}
+
+/* ---- 过滤段 ---- */
+#mpFil{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:11.5px;color:#6b6880}
+#mpFil label{display:flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap}
+#mpFil input{width:12px;height:12px;accent-color:#7c5cff}
+body.dark #mpFil{color:#b9bcd0}
+#mpWrap.nf-sim .mp-node.sim{display:none}
+#mpWrap.nf-tag .mp-node.tag{display:none}
+#mpWrap.nf-var .mp-node.variant,#mpWrap.nf-var .mp-node.var{display:none}
+/* ---- 组面板拖动/改名 ---- */
+#mpGList [data-g].drag{opacity:.5}
+#mpGList [data-g].over{box-shadow:inset 0 -2px 0 #7c5cff}
+#mpGList .gren{width:100%;border:1px solid #c9bdf7;border-radius:6px;padding:2px 5px;font-size:12px;outline:none}
+
+#mpSide{position:fixed;left:50%;bottom:0;transform:translateX(-50%) translateY(18px);width:min(940px,94vw);
+  max-height:min(72vh,760px);background:#fff;border:1px solid #e6e2f2;border-radius:18px 18px 0 0;
+  box-shadow:0 -18px 50px rgba(31,35,51,.16);display:none;flex-direction:column;z-index:130;overflow:hidden}
+body.dark #mpSide{background:#1b2030;border-color:#2a3148;box-shadow:0 -18px 50px rgba(0,0,0,.5)}
+#mpSide.show{display:flex;transform:translateX(-50%) translateY(0)}
+#mpSide .mp-sdh{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid #f1eef9}
+body.dark #mpSide .mp-sdh{border-color:#252c40}
+#mpSide .mp-sdh b{font-size:13px;color:#2c2c40}
+body.dark #mpSide .mp-sdh b{color:#e7e9f5}
+#mpSide #mpSdKick{font-style:normal;font-size:11px;color:#7c5cff;background:#f2eeff;border-radius:999px;padding:1px 8px}
+#mpSide .mp-sdbtn{border:1px solid #ddd8ee;background:#fff;color:#4b4763;border-radius:9px;padding:4px 10px;font-size:12px;cursor:pointer;margin-left:6px}
+#mpSide .mp-sdbtn:hover{border-color:#b9a8ff;color:#5a3fd6}
+#mpSide .mp-sdico{border:0;background:none;font-size:13px;color:#9a97ad;cursor:pointer;margin-left:6px}
+#mpSide .mp-sdbody{overflow:auto;padding:12px 16px 20px}
+#mpSide .mp-sdq{font-size:14px;line-height:1.7;font-weight:600;color:#26263a;margin-bottom:10px}
+body.dark #mpSide .mp-sdq{color:#eef0fa}
+#mpSide .mp-sdo{display:flex;gap:8px;align-items:center;font-size:13px;color:#3d3d55;background:#faf9ff;border:1px solid #f0edfa;border-radius:10px;padding:8px 11px;margin-bottom:7px}
+body.dark #mpSide .mp-sdo{background:#222a3c;border-color:#2c3450;color:#dfe1f0}
+#mpSide .mp-sdo b{color:#7c5cff}
+#mpSide .mp-sdo.ok{background:#eefaf3;border-color:#c9efdb}
+body.dark #mpSide .mp-sdo.ok{background:#1d3329;border-color:#2f6b4f}
+#mpSide .mp-sdo.ok i{margin-left:auto;font-style:normal;font-size:11px;color:#18a06a}
+#mpSide .mp-sdexp{margin-top:10px;font-size:12.5px;line-height:1.75;color:#5b5872;background:#fbfaff;border-left:3px solid #c9baff;padding:8px 10px;border-radius:0 8px 8px 0}
+body.dark #mpSide .mp-sdexp{background:#1e2536;color:#c9cce0;border-color:#4a3f7a}
+#mpSide .mp-sdexp b{display:block;font-size:11.5px;color:#7c5cff;margin-bottom:3px}
+
+/* ================= web330：资料节点 / 组多选 / 搜索器 ================= */
+
+/* —— 搜索器：✨ AI 模糊 + 类型下拉 + 键盘上下选 —— */
+#mpFind{gap:5px}
+#mpFind input{width:164px}
+#mpFindAi{width:28px;height:28px;border-radius:9px;border:1px solid #cfc9e6;background:rgba(255,255,255,.94);
+  font-size:13px;line-height:1;cursor:pointer;color:#8a86a0;padding:0}
+#mpFindAi:hover{border-color:#b9a8ff}
+#mpFindAi.on{background:#efe9ff;border-color:#8f7bf0;color:#5a3fd6;box-shadow:0 0 0 3px rgba(124,108,240,.12)}
+#mpFindType{height:28px;border-radius:9px;border:1px solid #cfc9e6;background:rgba(255,255,255,.94);
+  font-size:12px;color:#4b4763;padding:0 4px;outline:none;cursor:pointer}
+body.dark #mpFindAi,body.dark #mpFindType{background:rgba(20,26,38,.92);border-color:#33405a;color:#dbe2ee}
+body.dark #mpFindAi.on{background:#241f42;border-color:#7c6cf0;color:#c3b7ff}
+#mpFindPop{width:330px}
+#mpFindPop .frow .fk{display:inline-block;margin-right:5px;font-size:10px;font-style:normal;line-height:1.5;
+  color:#7b6fbf;background:#f1ecff;border-radius:5px;padding:0 4px}
+body.dark #mpFindPop .frow .fk{background:#241f42;color:#b7a9ff}
+#mpFindPop .frow .hi{background:#fff1c9;color:#8a5a00;border-radius:3px;padding:0 1px;font-weight:600}
+body.dark #mpFindPop .frow .hi{background:#4a3a10;color:#ffd782}
+#mpFindPop .frow.on{background:#eef9f6;box-shadow:inset 0 0 0 1px #5cc8b8}
+body.dark #mpFindPop .frow.on{background:#12312d;box-shadow:inset 0 0 0 1px #2f7f72}
+
+/* —— 资料节点（file）：跟题节点同尺寸，双击看原文件 —— */
+.mp-node.file{border-color:#c9d6f5;background:linear-gradient(180deg,#fff,#f7f9ff);max-width:230px}
+body.dark .mp-node.file{background:linear-gradient(180deg,#171c26,#12161f);border-color:#2f3a5a}
+.mp-node.file .mp-fico{display:inline-block;font-style:normal;margin-right:4px;font-size:14px;vertical-align:-1px}
+.mp-node.file .mp-t{font-size:12.5px;color:#26304a;font-weight:600}
+body.dark .mp-node.file .mp-t{color:#dbe2ee}
+.mp-node .mp-pill.f{background:#eef3ff;color:#3f5bd6;border-color:#cfdaff}
+body.dark .mp-node .mp-pill.f{background:#151f3a;color:#9db4ff;border-color:#2b3a63}
+
+/* —— 抽屉里的资料卡 —— */
+#mpSide .mp-sdfile{margin:2px 0 8px;font-size:12px;color:#5b5872;display:flex;align-items:center;gap:6px}
+#mpSide .mp-sdfile i{margin-left:auto;font-style:normal;color:#8a86a0;font-size:11px}
+body.dark #mpSide .mp-sdfile{color:#c9cce0}
+#mpSide .mp-sdbtn2{display:flex;gap:8px;margin-top:6px}
+#mpSide .mp-sdbtn2 .mp-sdbtn{margin-left:0;flex:1;padding:6px 0;text-align:center}
+
+/* —— 组多选 —— */
+#mpGList{max-height:264px}
+.mp-grow2.selmode{cursor:pointer}
+.mp-gck{flex:none;width:15px;height:15px;border-radius:4px;border:1.5px solid #cfc9e6;background:#fff;
+  display:inline-block;position:relative}
+.mp-gck.on{background:#5cc8b8;border-color:#3fae9c}
+.mp-gck.on:after{content:'';position:absolute;left:4px;top:1px;width:5px;height:9px;
+  border:2px solid #fff;border-top:0;border-left:0;transform:rotate(42deg)}
+body.dark .mp-gck{background:#141a26;border-color:#33405a}
+#mpGSel.on{background:#e6f7f4;border-color:#5cc8b8;color:#0e6b60}
+/* ✨ AI 模糊开关（组搜索 / 考点里的题目搜索）：没开是灰的，开了紫底发光 */
+#mpGQai,#mpKpQai{transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+#mpGQai.on,#mpKpQai.on{background:#efe9ff;border-color:#bfb2f5;color:#5b46d8;
+  box-shadow:0 0 0 2px rgba(124,92,255,.14) inset}
+body.dark #mpGQai.on,body.dark #mpKpQai.on{background:#241d4a;border-color:#5b46d8;color:#cfc3ff}
+#mpGBulk{display:flex;align-items:center;gap:5px;margin:2px 0 6px;padding:5px 6px;
+  background:#f7f5ff;border:1px solid #e6e0f5;border-radius:9px}
+#mpGBulk[hidden]{display:none}
+#mpGBulk #mpGBulkN{flex:1;font-size:11.5px;color:#5b5872;white-space:nowrap}
+#mpGBulk button{height:22px;padding:0 7px;border-radius:7px;border:1px solid #d9d3ec;background:#fff;
+  cursor:pointer;font-size:11.5px;color:#4b4763}
+#mpGBulk button:hover{border-color:#b9a8ff;color:#5a3fd6}
+#mpGBulk button.bad{border-color:#f0c9d2;color:#b0344f;background:#fff7f9}
+#mpGBulk button.bad:hover{background:#ffeef2}
+body.dark #mpGBulk{background:#171c26;border-color:#2c3448}
+body.dark #mpGBulk #mpGBulkN{color:#a9b3c6}
+body.dark #mpGBulk button{background:#1b2130;border-color:#33405a;color:#dbe2ee}@media (max-width: 620px){
+  #mpFind{right:8px}
+  #mpFind input{width:118px}
+  #mpFindAi{width:26px;height:26px}
+  #mpFindType{max-width:62px;font-size:11px;height:26px}
+  #mpFindPop{width:min(320px, calc(100vw - 28px))}
+}
+/* ================= web331 · 窗口摆件重排（和样板对齐） ================= */
+/* 标题栏只留：抓手 / 标题 / ← / ⤢ / – / ✕；其余控件全部下移到第二行工具条。
+   以前 10 个控件挤在 38px 的条里，窗口一窄 ✕ 和 – 就被挤到屏幕外，点了没反应。 */
+#mpBar{ overflow:hidden; gap:6px; }
+#mpBar > *{ flex:0 0 auto; }
+#mpBar #mpTitle{ flex:1 1 auto; min-width:0; max-width:60%; }
+#mpBar .mp-grow{ flex:1 1 0; min-width:0; }
+#mpBar button{ flex:0 0 auto; }
+#mpBar #mpMin{ font-size:15px; line-height:1; }
+
+#mpTools{
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:0 0 auto;
+  padding:6px 10px; background:#f3fbf9; border-bottom:1px solid #d7efe9;
+  font-size:12.5px; color:#17685f;
+}
+#mpTools .mp-tgrow{ flex:1 1 auto; }
+#mpTools select{
+  height:26px; border-radius:8px; border:1px solid #b9e3dd; background:#fff;
+  color:#17685f; font-size:12px; padding:0 6px; outline:none; cursor:pointer;
+}
+#mpTools button{
+  height:26px; border-radius:8px; border:1px solid #b9e3dd; background:#fff;
+  color:#17685f; cursor:pointer; padding:0 8px; font-size:12px;
+}
+#mpTools button:hover{ background:#e9f8f4; }
+#mpTools #mpGroups{ padding:0 8px; }
+#mpFil{ display:flex; align-items:center; gap:8px; font-size:11.5px; color:#4d6b66; }
+#mpFil label{ display:inline-flex; align-items:center; gap:3px; cursor:pointer; white-space:nowrap; }
+#mpFil input{ accent-color:#12b3a0; cursor:pointer; }
+#mpHoldBox{ display:flex; align-items:center; gap:4px; font-size:11px; color:#5d6b7a; white-space:nowrap; }
+#mpHoldBox input{ width:38px; height:22px; border:1px solid #cfc9e6; border-radius:6px; text-align:center; font-size:11.5px; outline:none; }
+body.dark #mpTools{ background:#0f2521; border-color:#26504b; color:#9fe4da; }
+body.dark #mpTools button, body.dark #mpTools select{ background:#12302c; border-color:#2c5a55; color:#9fe4da; }
+body.dark #mpFil{ color:#9fc9c2; }
+#mpGrp{ top:76px; }
+
+/* 右下角缩放条 */
+#mpZoom{
+  position:absolute; right:10px; bottom:10px; z-index:7;
+  display:flex; align-items:center; gap:4px; padding:4px 6px; border-radius:10px;
+  background:rgba(255,255,255,.92); border:1px solid #cfc9e6;
+  box-shadow:0 6px 18px rgba(31,35,51,.10); font-size:12px; color:#4a4a63;
+}
+#mpZoom button{ width:26px; height:24px; border:0; background:transparent; border-radius:7px; cursor:pointer; color:#4a4a63; font-size:13px; line-height:1; }
+#mpZoom button:hover{ background:#efecff; }
+#mpZoom button[data-z="fit"]{ width:auto; padding:0 8px; font-size:12px; }
+#mpZVal{ min-width:38px; text-align:center; font-variant-numeric:tabular-nums; }
+body.dark #mpZoom{ background:rgba(20,26,38,.92); border-color:#33405a; color:#dbe2ee; }
+body.dark #mpZoom button{ color:#dbe2ee; }
+body.dark #mpZoom button:hover{ background:#1e2740; }
+
+/* 底部操作提示 */
+#mpHint{
+  position:absolute; left:50%; bottom:10px; transform:translateX(-50%); z-index:6;
+  display:flex; gap:10px; align-items:center; padding:6px 12px; border-radius:999px;
+  background:rgba(31,35,51,.72); color:#fff; font-size:11.5px; white-space:nowrap;
+  pointer-events:none;
+}
+#mpHint b{ color:#d9d2ff; font-weight:600; }
+body.dark #mpHint{ background:rgba(8,12,18,.80); }
+@media (max-width: 980px){ #mpHint{ display:none } }
+
+/* 连线发光层 */
+#mpGlowG{ filter:blur(5px); opacity:.55; pointer-events:none; }
+#mpGlowG path{ fill:none; stroke-linecap:round; }
+
+/* 选中卡片展开：未选中最多 3 行，点开后整段放出来 */
+.mp-node .mp-t{ display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
+.mp-node.sel{ width:max-content; min-width:200px; max-width:340px; }
+.mp-node.sel .mp-t{ display:block; -webkit-line-clamp:unset; overflow:visible; }
+/* 搜索框搬进工具条：不再压在工具上；下拉层改成 fixed 跟着走 */
+#mpTools #mpFind{ position:relative; left:auto; top:auto; z-index:auto; flex:0 1 auto; min-width:0; display:flex; align-items:center; gap:6px; }
+#mpTools #mpFind input{ width:178px; height:26px; font-size:12px; }
+#mpFindPop{ position:fixed; left:10px; top:80px; z-index:130; width:320px; max-height:min(52vh,340px); overflow:auto; display:none; }
+#mpFindPop.show{ display:block; }
+@media (max-width: 760px){
+  #mpTools #mpFind input{ width:132px; }
+  .mp-gopts{ gap:4px; font-size:11px; }
+  .mp-gopts select{ height:22px; font-size:11px; }
+}
+/* 组面板：范围 / 排序 / 复制当前组 / 收起 / 管理全部 */
+.mp-gopts{ display:flex; align-items:center; gap:6px; padding:6px 10px 2px; font-size:11.5px; color:#8a86a0; flex-wrap:wrap; }
+.mp-gopts>span{ white-space:nowrap; flex:0 0 auto; }
+.mp-gopts select{ flex:0 1 auto; min-width:0; max-width:46%; }
+.mp-gopts select{ height:24px; border:1px solid #d8d2ee; background:#fff; border-radius:7px; font-size:11.5px; padding:0 4px; color:#5d5878; }
+.mp-grow3{ flex:1 1 0; }
+#mpGDupCur,#mpGFold{ font-size:13px; }
+#mpGFoot{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#mpGFoot #mpGAll{ margin-left:auto; border:1px solid #d8d2ee; background:#fff; border-radius:8px; font-size:11.5px; padding:3px 8px; color:#5b46d8; cursor:pointer; }
+#mpGFoot #mpGAll:hover{ background:#f3f0ff; border-color:#bfb2f5; }
+/* 预览窗：缩放比例 / 右下角拖大小 / 系统打开 */
+#mpPv .mpvzl{ font-size:11px; color:#8a86a0; min-width:34px; text-align:right; }
+#mpPv #mpPvSys{ display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:7px;
+  color:#4a4763; text-decoration:none; border:1px solid transparent; }
+#mpPv #mpPvSys:hover{ background:#f1edff; border-color:#d8cffa; }
+#mpPv .mpvrz{ position:absolute; right:2px; bottom:2px; width:16px; height:16px; cursor:nwse-resize; }
+#mpPv .mpvrz:after{ content:''; position:absolute; right:3px; bottom:3px; width:8px; height:8px;
+  border-right:2px solid #b9b3d6; border-bottom:2px solid #b9b3d6; border-radius:0 0 3px 0; }
+#mpPv .mpvb{ overflow:auto; }
+#mpPv .mpvwrap{ transform-origin:top left; width:max-content; min-width:100%; }
+/* 变式草稿：抽屉里的三种改法 */
+.mp-sdvar{ margin-top:10px; padding:10px 12px; border:1px dashed #cbb9f6; border-radius:10px; background:#faf8ff; font-size:12.5px; color:#4a4560; }
+.mp-sdvar b{ display:block; margin-bottom:4px; font-size:12.5px; color:#5b46d8; }
+.mp-sdvar ol{ margin:4px 0 6px; padding-left:18px; }
+.mp-sdvar li{ margin:2px 0; line-height:1.55; }
+.mp-sdvar i{ color:#8a86a0; font-style:normal; font-size:11.5px; }
+#mpCtx button[disabled]{ color:#b6b1c6; cursor:not-allowed; }
+/* 窗口换焦：点到的窗口描边，其余淡一档 */
+#mpKp.wf,#mpPv.wf,#mpSide.wf,#mpGrp.wf{ outline:2px solid rgba(124,92,255,.38); outline-offset:-2px; }
+#mpKp.winblur,#mpPv.winblur,#mpSide.winblur,#mpGrp.winblur{ filter:saturate(.92); opacity:.99; }
+#mpWrap.wf #mpStage{ box-shadow: inset 0 0 0 2px rgba(124,92,255,.18); }
+/* 窄屏：标题让位给按钮，✕ / – 永远在可视区里 */
+@media (max-width: 640px){
+  #mpBar #mpTitle{ display:none; }
+  #mpBar .mp-grow{ flex:1 1 auto; }
+  #mpBar{ gap:4px; padding:0 6px; }
+  #mpTools{ padding:5px 6px; gap:5px; }
+  #mpTools #mpFind input{ width:120px; }
+  #mpZoom{ right:6px; bottom:6px; }
+  #mpHint{ display:none; }
+  #mpWrap{ border-radius:12px; }
+}
+/* ============ web336：把样板的余下三件补齐（大图缩放 / 就地看题 / 选中浮条） ============ */
+#mpPv #mpPvTab{ display:inline-flex; align-items:center; justify-content:center; height:24px; padding:0 8px; border-radius:7px;
+  font-size:11px; color:#6b5bd6; text-decoration:none; border:1px solid #ece7fb; background:#fbfaff; }
+#mpPv #mpPvTab:hover{ background:#f1edff; border-color:#d8cffa; }
+
+#mpVw .mpvzl{ font-size:11px; color:#8a86a0; min-width:36px; text-align:right; }
+#mpVw .mpvwh button{ border:0; background:none; font-size:15px; color:#8b8fa3; cursor:pointer; width:26px; height:26px; border-radius:7px; }
+#mpVw .mpvwh button:hover{ background:#f1edff; color:#5b46d8; }
+#mpVw .mpvwh #mpVwFit{ width:auto; padding:0 9px; font-size:12px; color:#6b5bd6; border:1px solid #ece7fb; }
+#mpVw .mpvwh a{ font-size:12px; color:#6b5bd6; text-decoration:none; padding:3px 7px; border-radius:7px; }
+#mpVw .mpvwh a:hover{ background:#f1edff; }
+#mpVw .mpvwrap2{ transform-origin:top center; width:max-content; max-width:100%; }
+#mpVw .mpvwb{ align-items:flex-start; }
+body.dark #mpVw{ background:rgba(18,21,32,.96); }
+body.dark #mpVw .mpvwh{ background:#1b2030; border-color:#2a3148; color:#dfe1f0; }
+body.dark #mpVw .mpvwh a, body.dark #mpVw .mpvwh #mpVwFit{ color:#a99bf5; border-color:#33395a; }
+body.dark #mpVw .mpvwh button:hover, body.dark #mpVw .mpvwh a:hover{ background:#252c40; }
+
+/* 就地看题：整屏铺一层，返回就回到刚才的组和面板 */
+#mpRq{ position:fixed; inset:0; display:none; flex-direction:column; background:rgba(24,26,38,.62);
+  backdrop-filter:blur(3px); z-index:250; }
+#mpRq.show{ display:flex; }
+#mpRq .mp-rqh{ display:flex; align-items:center; gap:10px; padding:12px 20px; color:#fff; font-size:13px; }
+#mpRq .mp-rqh b{ font-weight:600; }
+#mpRq .mp-rqhint{ font-size:12px; color:rgba(255,255,255,.72); }
+#mpRq .mp-rqbk{ border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.1); color:#fff;
+  height:28px; padding:0 12px; border-radius:9px; font-size:12px; cursor:pointer; }
+#mpRq .mp-rqbk:hover{ background:rgba(255,255,255,.22); }
+#mpRq .mp-rqb{ flex:1; overflow:auto; padding:0 20px 26px; display:flex; justify-content:center; align-items:flex-start; }
+#mpRq .mp-rqc{ width:min(760px,100%); background:#fff; border-radius:16px; padding:26px 30px 22px;
+  box-shadow:0 30px 70px rgba(10,14,26,.4); }
+#mpRq .mp-rqno{ font-size:12px; color:#8b8fa3; letter-spacing:.02em; }
+#mpRq .mp-rqstem{ margin:10px 0 16px; font-size:16px; line-height:1.75; color:#1f2233; font-weight:600; }
+#mpRq .mp-rqopts{ display:flex; flex-direction:column; gap:8px; }
+#mpRq .mp-rqo{ display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:10px;
+  background:#f8f7fd; border:1px solid #efecfa; font-size:14px; line-height:1.6; color:#33364a; }
+#mpRq .mp-rqo b{ flex:0 0 20px; color:#6b5bd6; }
+#mpRq .mp-rqo span{ flex:1; }
+#mpRq .mp-rqo.ok{ background:#effaf4; border-color:#c6eedb; color:#14603f; }
+#mpRq .mp-rqo.ok b{ color:#0e8a5f; }
+#mpRq .mp-rqok{ font-size:11px; color:#0e8a5f; font-style:normal; }
+#mpRq .mp-rqans{ margin:16px 0 6px; font-size:13px; color:#4b4f66; }
+#mpRq .mp-rqans b{ color:#6b5bd6; font-size:15px; }
+#mpRq .mp-rqexp{ margin-top:12px; padding:14px 16px; border-radius:12px; background:#faf9fe; border:1px dashed #e6e0fa;
+  font-size:13.5px; line-height:1.85; color:#3c4056; }
+#mpRq .mp-rqexp b{ display:block; margin-bottom:6px; font-size:12px; color:#6b5bd6; }
+#mpRq .mp-rqtags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
+#mpRq .mp-rqfoot{ display:flex; align-items:center; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid #f1eef9; }
+body.dark #mpRq .mp-rqc{ background:#1b2030; }
+body.dark #mpRq .mp-rqstem{ color:#eef0fa; }
+body.dark #mpRq .mp-rqo{ background:#222840; border-color:#2c3350; color:#dde1f2; }
+body.dark #mpRq .mp-rqo.ok{ background:#16302a; border-color:#215544; color:#bfeed9; }
+body.dark #mpRq .mp-rqexp{ background:#1f2536; border-color:#33395a; color:#dfe3f4; }
+body.dark #mpRq .mp-rqfoot{ border-color:#2a3148; }
+
+/* 选中文字浮条 */
+#mpRkTb{ position:fixed; z-index:270; display:none; align-items:center; gap:2px; padding:5px 6px;
+  background:#fff; border:1px solid #e6e3f0; border-radius:10px; box-shadow:0 10px 26px rgba(30,26,60,.18); }
+#mpRkTb.show{ display:flex; }
+#mpRkTb button{ width:28px; height:26px; border:0; background:none; border-radius:7px; cursor:pointer;
+  font-size:13px; color:#3b3752; line-height:1; }
+#mpRkTb button:hover{ background:#f1edff; color:#5b46d8; }
+#mpRkTb .mp-rksep{ width:1px; height:16px; background:#ece9f6; margin:0 3px; }
+body.dark #mpRkTb{ background:#1b2030; border-color:#2a3148; }
+body.dark #mpRkTb button{ color:#dfe1f0; }
+body.dark #mpRkTb button:hover{ background:#2a3148; }
+
+@media (max-width:620px){
+  #mpRq .mp-rqb{ padding:0 10px 18px; }
+  #mpRq .mp-rqc{ padding:18px 16px 16px; border-radius:14px; }
+  #mpRq .mp-rqstem{ font-size:15px; }
+  #mpRq .mp-rqhint{ display:none; }
+  #mpVw .mpvwh .mpvzl{ display:none; }
+  #mpVw .mpvwh a{ display:none; }
+}
+/* web336 补：组按钮上的组名 + 数量；换中心题的 AI 说明行 */
+#mpGroups i.mp-gbn{ font-style:normal; font-size:10px; color:#7a6ba8; background:#f0ecff; border-radius:6px;
+  padding:0 4px; margin-left:2px; }
+body.dark #mpGroups i.mp-gbn{ background:#2a2440; color:#b9aef0; }
+#mpPick .mp-pknote{ margin:0 0 8px; padding:8px 10px; border-radius:9px; background:#f6f3ff; border:1px dashed #ddd3fb;
+  font-size:11.5px; line-height:1.6; color:#6b5fa0; }
+body.dark #mpPick .mp-pknote{ background:#241f38; border-color:#3a3360; color:#b3a8dd; }
+/* web336 补：考点面板右侧拖宽把手 + 组按钮数字 */
+#mpKp .mp-kprz{ position:absolute; left:-3px; top:0; bottom:0; width:9px; cursor:ew-resize; z-index:5;
+  border-radius:5px; }
+#mpKp .mp-kprz::after{ content:''; position:absolute; left:3px; top:50%; width:3px; height:26px; margin-top:-13px;
+  border-radius:2px; background:rgba(124,92,255,.22); }
+#mpKp .mp-kprz:hover::after{ background:rgba(124,92,255,.5); }
+
+/* web338 补：考点总结的保存状态 + AI 分析弹窗的知识库 / 上传 / 状态行（照样板 kpStat / aimKb / aimUp / aimNote） */
+#mpKp .mp-kstat{ margin-left:8px; font-size:10.5px; font-weight:400; color:#8a90a3; }
+#mpAi .mp-aikb{ display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 10px; }
+#mpAi .mp-aik{ display:inline-flex; align-items:center; gap:4px; padding:4px 9px; border-radius:999px;
+  border:1px solid #e3e6f0; background:#f7f8fc; font-size:11.5px; color:#5a6072; cursor:pointer;
+  user-select:none; }
+#mpAi .mp-aik.on{ border-color:#bfb2f5; background:#efe9ff; color:#5b46d8; }
+#mpAi .mp-aiup{ display:inline-block; margin-top:8px; padding:5px 10px; border-radius:8px;
+  border:1px dashed #cfd6e6; background:#fafbff; font-size:11.5px; color:#5b6377; cursor:pointer; }
+#mpAi .mp-aiup:hover{ border-color:#bfb2f5; color:#5b46d8; }
+#mpAi .mp-ainote{ min-height:16px; margin-top:8px; font-size:11px; color:#8a90a3; }
+body.dark #mpAi .mp-aik{ border-color:#343b52; background:#252b3d; color:#c2c8d8; }
+body.dark #mpAi .mp-aik.on{ border-color:#5b46d8; background:#302a52; color:#cfc6ff; }
+body.dark #mpAi .mp-aiup{ border-color:#3a4258; background:#252b3d; color:#c2c8d8; }
+
+/* ===== web342：标题栏按钮在触屏上的可点性（用户报 ✕ / – 点不动） ===== */
+#mpBar button{ touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+@media (pointer: coarse){
+  #mpBar{ height:44px; gap:2px; padding:0 4px; }
+  #mpBar .mp-grip{ display:none; }
+  #mpBar button{ width:36px; height:36px; font-size:15px; border-radius:10px; }
+  #mpBar button + button{ margin-left:2px; }
+  #mpBar #mpTitle{ font-size:13px; max-width:52%; }
+  #mpChip{ bottom:16px; right:12px; }
+}
+/* ===== web343：视觉对齐「脑图样板.html」（用户要求 UI 一模一样） ===== */
+#mpWrap{
+  /* 这里不再写死主题变量：站点皮肤（skins.css）与深色主题已经提供了
+     --bg / --card / --line / --text / --primary …，脑图直接沿用即可。
+     只在站点没给的情况下才用下面这几个兜底（写在 ::where 里，优先级最低）。 */
+  --ok:#17a673; --warn:#e0952a; --bad:#d9534f;
+  --r:12px; --shadow:0 1px 2px rgba(31,35,51,.06), 0 8px 24px rgba(31,35,51,.06);
+  font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--ink);
+}
+/* 标题栏：样板 #mwBar —— 41px、上圆角、无下边框、向上投影 */
+#mpBar{
+  height:41px; gap:8px; padding:0 8px;
+  background:linear-gradient(180deg,#e8f8f5,#d6f0eb);
+  border:1px solid #a9d9d3; border-bottom:0; border-radius:14px 14px 0 0;
+  box-shadow:0 -6px 20px rgba(15,60,60,.08); cursor:grab;
+}
+#mpBar #mpTitle{ font-size:13px; font-weight:600; color:#17685f; max-width:62%; }
+#mpBar button{ width:26px; height:26px; border-radius:8px; font-size:13px; color:#17685f; }
+#mpBar button:hover{ background:rgba(23,104,95,.12); }
+#mpBar .mp-grip{ color:#2f9b8f; }
+/* 画布底：样板 --bg + 点阵 */
+#mpStage{ background:#efeef7; }
+/* 各面板统一成样板的卡片语言 */
+#mpSide,#mpFiles,#mpPv,#mpKp,#mpPick,#mpVw,#mpCtx,#mpSnap,#mpAi,#mpAg,#mpGrp,#mpRq,#mpNoteEd,#mpFindPop{
+  color:var(--ink); border:1px solid var(--line); border-radius:14px;
+  background:rgba(255,255,255,.95);
+  box-shadow:0 18px 40px rgba(31,35,51,.12);
+}
+#mpSide .mp-sdkick,#mpSide .mp-sdq,#mpFiles .mfh span,#mpPv .mp-pvzl,#mpKp .mp-kstat,#mpCtx,#mpZoom{
+  color:var(--sub);
+}
+#mpSide button,#mpFiles button,#mpPv button,#mpKp button,#mpPick button{
+  border:1px solid var(--line); background:#fff; border-radius:9px; color:var(--ink);
+}
+#mpSide button:hover,#mpFiles button:hover,#mpPv button:hover,#mpKp button:hover,#mpPick button:hover{
+  background:var(--primary-weak); border-color:#c9befa; color:#5b46d8;
+}
+/* 右下缩放条 / 底部提示：样板 .zoomBox / #hint */
+#mpZoom{
+  background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:11px;
+  padding:5px 7px; box-shadow:var(--shadow); color:var(--ink);
+}
+#mpZoom button{ border:0; background:transparent; color:var(--ink); }
+#mpHint{
+  background:rgba(31,35,51,.82); color:#fff; font-size:12px; padding:7px 12px;
+  border-radius:999px; box-shadow:none;
+}
+/* 最小化胶囊：样板 #mwChip */
+#mpChip{
+  right:18px; bottom:74px; padding:10px 14px; border-radius:999px;
+  border:1px solid #a9d9d3; background:#eefaf8; color:#17685f;
+  box-shadow:0 16px 36px rgba(15,60,60,.18); font-size:13px;
+}
+/* 节点卡片：样板 .card 观感（白底、14 圆角、轻阴影、紫色小圆点） */
+#mpStage .mp-node{
+  background:#fff; border:1px solid var(--line); border-radius:14px;
+  box-shadow:0 10px 26px rgba(31,35,51,.10); color:var(--ink);
+}
+#mpStage .mp-node.sel{ border-color:#c9befa; box-shadow:0 14px 34px rgba(124,108,240,.20); }
+#mpStage .mp-node .mp-head{ color:var(--sub); font-size:11.5px; }
+#mpStage .mp-node .mp-pill{
+  background:var(--primary-weak); color:#5b46d8; border-radius:999px;
+}
+
+/* ===== web343b：整层抬到站点所有浮层之上 =====
+   站点自己有 950 / 1000 / 1200 / 1300 / 1400 / 9990 / 9999 / 21474 这些 z-index
+   （答题页的浮动题卡、顶部条、toast 都在其中）。原来脑图窗口只有 96/97，
+   在手机上会被这些浮层压住 —— 按钮看得见、点下去却被上层元素吃掉，
+   这就是「右上角 ✕ 和 – 都用不了」的真正原因。 */
+#mpWrap{ z-index:30000; }
+#mpBar{ z-index:30001; }
+#mpRz{ z-index:30000; }
+#mpChip{ z-index:30002; }
+#mpSnap{ z-index:30005; }
+#mpFindPop{ z-index:30010; }
+#mpSide{ z-index:30020; }
+#mpFiles{ z-index:30020; }
+#mpPv{ z-index:30030; }
+#mpKp{ z-index:30030; }
+#mpKpMask{ z-index:30029; }
+#mpKp.full{ z-index:30031; }
+#mpPick{ z-index:30040; }
+#mpNoteEd{ z-index:30045; }
+#mpAi{ z-index:30045; }
+#mpAg{ z-index:30045; }
+#mpCtx{ z-index:30050; }
+#mpRq{ z-index:30050; }
+#mpVw{ z-index:30060; }
+#mpSlash{ z-index:30060; }
+#mpRkTb{ z-index:30070; }
+
+/* ===== web344：修「✕ / – / ⤢ / 适应 点了没反应」 =====
+   1) #mpWrap 的 display:flex 会盖过 [hidden] 属性 → 关窗后窗口还挂在屏幕上，
+      后面所有按钮都像失灵。给 [hidden] 加回来。
+   2) 右下缩放条原来 z-index:7，会被题目抽屉(#mpSide)等面板压住 → 抬到面板之上。 */
+#mpWrap[hidden]{ display:none !important; }
+#mpChip[hidden]{ display:none !important; }
+#mpSnap[hidden]{ display:none !important; }
+#mpFindPop[hidden]{ display:none !important; }
+#mpGBulk[hidden]{ display:none !important; }
+#mpBack[hidden]{ display:none !important; }
+#mpZoom{ z-index:30065; }
+#mpHint{ z-index:30018; }
+#mpZoom button{ touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+/* ===== web346：拖动跟手 =====
+   .mp-node 上原本有 left/top 的 .32s 过渡（放置卡片时好看），
+   但拖动时没挂 .dragging，卡片就一路「追」鼠标/手指。 */
+#mpStage .mp-node{ touch-action:none; }
+#mpStage .mp-node.dragging{
+  transition:none !important;
+  cursor:grabbing;
+  z-index:6;
+  box-shadow:0 16px 36px rgba(31,35,51,.22);
+  will-change:left,top;
+}#mpStage .mp-node{ -webkit-user-select:text; user-select:text; }
+@media (pointer:coarse){ #mpStage .mp-node{ -webkit-user-select:none; user-select:none; } }
+/* ===== web347：预览里的小图 / 坏图别再留白板 ===== */
+#mpPv .mpvph,#mpVw .mpvph{ padding:34px 22px; text-align:center; color:#7b7f93; font-size:13px; line-height:1.85; }
+#mpPv .mpvph b,#mpVw .mpvph b{ display:block; margin-bottom:4px; font-size:14px; color:#2b2b3c; }
+#mpPv .mpvph i,#mpVw .mpvph i{ font-style:normal; font-size:11.5px; color:#a2a0b3; word-break:break-all; }
+body.dark #mpPv .mpvph,body.dark #mpVw .mpvph{ color:#a8adc2; }
+body.dark #mpPv .mpvph b,body.dark #mpVw .mpvph b{ color:#e7e9f5; }
+/* ===== web351：画布支持双指捏合缩放（别让浏览器自己缩放页面） ===== */
+#mpStage{ touch-action:none; }
+/* ===== web352：资料柜按类型 / 名字过滤 ===== */
+#mpFiles .mfq{ display:flex; gap:6px; padding:0 8px 6px; }
+#mpFiles .mfq input{ flex:1; min-width:0; height:26px; border:1px solid var(--line,#e2e0ee); border-radius:8px; padding:0 8px; font-size:12px; background:#fff; }
+#mpFiles .mfq select{ height:26px; border:1px solid var(--line,#e2e0ee); border-radius:8px; font-size:11.5px; background:#fff; color:#5c5f70; }
+body.dark #mpFiles .mfq input,body.dark #mpFiles .mfq select{ background:#1b2030; border-color:#2a3148; color:#e7e9f5; }
+#mpFiles.min .mfq{ display:none; }/* ===== web355：AI 分析生成的「草稿节点」 ===== */
+#mpStage .mp-node.draft{ border-style:dashed; border-color:#b9a8f2; background:rgba(250,248,255,.96); }
+#mpStage .mp-node.draft .mp-k{ color:#7c6cf0; }
+#mpStage .mp-node .mp-pill.d{ background:#f3efff; color:#6b5bd6; }
+#mpDraft{ position:absolute; left:50%; bottom:52px; transform:translateX(-50%); display:none; gap:8px; align-items:center;
+  padding:8px 12px; border-radius:999px; background:rgba(255,255,255,.96); border:1px dashed #bfb2f5;
+  box-shadow:0 14px 34px rgba(31,35,51,.16); font-size:12px; color:#4b4763; z-index:30066; white-space:nowrap; }
+#mpDraft.show{ display:flex; }
+#mpDraft button{ height:26px; padding:0 12px; border-radius:999px; border:1px solid var(--line,#e2e0ee); background:#fff;
+  font:inherit; font-size:12px; color:#3f3b57; cursor:pointer; }
+#mpDraft #mpDraftKeep{ background:#7c6cf0; border-color:#7c6cf0; color:#fff; }
+#mpDraft button:hover{ filter:brightness(.97); }
+body.dark #mpDraft{ background:rgba(24,29,42,.96); border-color:#4a3f7a; color:#d9d4f2; }
+body.dark #mpDraft button{ background:#1d2333; border-color:#2e364c; color:#dfe3f2; }
+@media (max-width:520px){ #mpDraft{ bottom:44px; font-size:11px; padding:6px 8px; } }
+/* ===== web357：Word 说明卡 ===== */
+#mpPv .mppd,#mpVw .mppd{ padding:34px 24px; text-align:center; color:#7b7f93; font-size:13px; line-height:1.9; }
+#mpPv .mppd b,#mpVw .mppd b{ display:block; margin-bottom:6px; font-size:15px; color:#2b2b3c; }
+#mpPv .mppd i,#mpVw .mppd i{ font-style:normal; color:#7c5cff; font-weight:600; }
+#mpPv .mppd em,#mpVw .mppd em{ display:block; margin-top:12px; font-style:normal; font-size:11.5px; color:#a2a0b3; word-break:break-all; }
+body.dark #mpPv .mppd,body.dark #mpVw .mppd{ color:#a8adc2; }
+body.dark #mpPv .mppd b,body.dark #mpVw .mppd b{ color:#e7e9f5; }
+/* ===== web358：换中心题时的轻淡入 ===== */
+@keyframes mpFadeIn{ from{ opacity:.28 } to{ opacity:1 } }
+#mpNodes .mp-node.fadein{ animation:mpFadeIn .2s ease both; }
+/* ===== web359：光晕芯色 + 缩放/返回小徽标 ===== */
+#mpGlowG path.gh{ filter:blur(5.5px) saturate(1.35); stroke-linecap:round; }
+#mpGlowG path.gh.sim{ stroke:#2ec4b6; }
+#mpGlowG path.gh.tag{ stroke:#7c5cff; }
+#mpGlowG path.gh.variant{ stroke:#f0a24b; }
+#mpGlowG path.gh.file{ stroke:#8b84c8; }
+#mpGlowG path.gh.note,#mpGlowG path.gh.idea{ stroke:#d9b84a; }
+#mpKp .mp-kico#mpKpBack{ margin-right:2px; font-size:16px; line-height:1; }
+/* ===== web360：抽屉改成右侧详情栏（和样板 #side 一致，不再从页面底部弹） ===== */
+#mpWrap #mpSide{
+  position:absolute; left:auto; right:12px; top:52px; bottom:12px;
+  width:min(360px, 92%); max-height:none; transform:none;
+  border-radius:14px; border:1px solid var(--line);
+  box-shadow:0 18px 40px rgba(31,35,51,.14);
+}
+#mpWrap #mpSide.show{ transform:none; }
+#mpWrap #mpSide .mp-sdh{ border-radius:14px 14px 0 0; }
+@media (max-width:640px){
+  #mpWrap #mpSide{ width:min(330px, 94%); top:48px; bottom:8px; right:8px; }
+}
+body.dark #mpWrap #mpSide{ background:#1b2030; border-color:#2a3148; }
+/* ===== web361：右栏头部别挤成竖排（标题和按钮各占一行） ===== */
+#mpWrap #mpSide .mp-sdh{ flex-wrap:wrap; gap:6px 8px; padding:10px 12px 9px; align-items:center; }
+#mpWrap #mpSide .mp-sdh b{ white-space:nowrap; font-size:13px; }
+#mpWrap #mpSide .mp-sdh .mp-grow{ flex:1 1 0; min-width:8px; }
+#mpWrap #mpSide .mp-sdh .mp-sdbtn{
+  flex:0 0 auto; white-space:nowrap; padding:5px 10px; font-size:12px; border-radius:9px; line-height:1.2;
+}
+#mpWrap #mpSide .mp-sdh .mp-sdico{ flex:0 0 auto; }
+#mpWrap #mpSide #mpSdKick{ white-space:nowrap; max-width:96px; overflow:hidden; text-overflow:ellipsis; }
+/* ===== web362：右栏头部两行（标题一行，动作一行，各自不换行） ===== */
+#mpWrap #mpSide .mp-sdh{ flex-wrap:nowrap; gap:8px; padding:10px 12px 9px; align-items:center; }
+#mpWrap #mpSide .mp-sdh b{ white-space:nowrap; }
+#mpWrap #mpSide .mp-sdh .mp-sdrow2{
+  display:flex; flex:1 1 100%; gap:8px; margin-top:2px; width:100%;
+}
+#mpWrap #mpSide .mp-sdh .mp-sdrow2 .mp-sdbtn{
+  flex:1 1 0; white-space:nowrap; padding:6px 10px; font-size:12px; border-radius:9px;
+}
+#mpWrap #mpSide .mp-sdh{ flex-wrap:wrap; }
+/* ===== web364：考点「中心局部全屏」要盖在整个脑图窗口之上 ===== */
+#mpKp.full{ z-index:30090 !important; }
+#mpKpMask{ z-index:30089 !important; background:rgba(20,24,38,.42); backdrop-filter:saturate(.9); }
+/* ===== web365：自定义确认框（组删除等，替代原生 confirm） ===== */
+.mp-ask{position:fixed;inset:0;z-index:30096;display:flex;align-items:center;justify-content:center;
+  background:rgba(20,24,38,.38);animation:mpAskIn .12s ease}
+@keyframes mpAskIn{from{opacity:0}to{opacity:1}}
+.mp-ask .mp-askc{width:min(420px,92vw);background:#fff;border:1px solid var(--line,#e2e0ee);
+  border-radius:16px;box-shadow:0 28px 70px rgba(20,24,38,.28);padding:18px 20px 14px}
+.mp-ask .mp-askc b{display:block;font-size:14.5px;color:#22253a;margin-bottom:6px}
+.mp-ask .mp-askc p{margin:0 0 8px;font-size:12.5px;line-height:1.7;color:#6b7186}
+.mp-ask .mp-askc ul{list-style:none;margin:0 0 10px;padding:8px 10px;max-height:190px;overflow:auto;
+  background:#f7f5ff;border:1px dashed #ddd3fb;border-radius:10px}
+.mp-ask .mp-askc li{font-size:12.5px;color:#4a4470;line-height:1.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-ask .mp-askb{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.mp-ask .mp-askb button{height:32px;padding:0 16px;border-radius:9px;font-size:13px;cursor:pointer;
+  border:1px solid #e2e0ee;background:#fff;color:#3a3d52}
+.mp-ask .mp-askb button:hover{background:#f6f4ff}
+.mp-ask .mp-askb button.prim{background:#7c6cf0;border-color:#7c6cf0;color:#fff}
+.mp-ask .mp-askb button.prim:hover{background:#6b5be0}
+.mp-ask .mp-askb button.bad{background:#e2534e;border-color:#e2534e;color:#fff}
+.mp-ask .mp-askb button.bad:hover{background:#cf4640}
+body.dark .mp-ask .mp-askc{background:#1b2030;border-color:#2a3148}
+body.dark .mp-ask .mp-askc b{color:#e8eaf5}
+body.dark .mp-ask .mp-askc ul{background:#222a3d;border-color:#3a3560}
+body.dark .mp-ask .mp-askc li{color:#c3c8dc}
+@media (max-width:520px){ .mp-ask .mp-askc{padding:16px 16px 12px} .mp-ask .mp-askb button{flex:1} }
+/* ===== web366：模态层要盖过「考点中心全屏」(30090)，否则全屏下点 AI 分析会被挡 ===== */
+#mpAi, #mpPick, #mpAg{ z-index:30095 !important; }
+#mpNoteEd{ z-index:30094 !important; }
+/* ===== web367：返回键挪到标题栏最左（不跟窗口按钮混在一起） ===== */
+#mpBar .mp-grip{ order:-3; }
+#mpBar #mpBack{ order:-2; margin-right:2px; }
+#mpBar #mpTitle{ order:-1; }
+#mpBar #mpBack[hidden]{ display:none; }
+/* ===== web369：题目抽屉贴底（第 18/20 轮） ===== */
+#mpWrap #mpSide{
+  position:absolute; left:50%; right:auto; top:auto; bottom:0;
+  width:min(940px,94%); max-height:min(78%,760px);
+  transform:translateX(-50%) translateY(22px);
+  border-radius:16px 16px 0 0; border-bottom:0; border-color:#e6e2f2;
+  box-shadow:0 -18px 46px rgba(31,35,51,.16);
+  z-index:30030; overflow:hidden;
+}
+#mpWrap #mpSide.show{ transform:translateX(-50%) translateY(0); display:flex; }
+#mpWrap #mpSide .mp-sdh{ border-radius:0; border-bottom:1px solid #f1eef9; padding:10px 14px 8px; }
+#mpWrap #mpSide .mp-sdbody{ flex:1 1 auto; overflow:auto; padding:12px 16px 18px; }
+/* ⤢ 真全屏：只留图标，比 ✕ 大一点，紧挨在它左边 */
+#mpWrap #mpSide .mp-sdico2{
+  width:36px; height:36px; margin-left:4px;
+  font-size:18px; line-height:1; border-radius:10px;
+  border:1px solid #e2dcf7; background:#fff; color:#6b5bd6;
+}
+#mpWrap #mpSide .mp-sdico2:hover{ background:#f4f0ff; border-color:#c9bdf7; color:#5a3fd6; }
+@media (max-width:620px){
+  #mpWrap #mpSide{ width:100%; max-height:82%; border-radius:14px 14px 0 0; }
+  #mpWrap #mpSide .mp-sdico2{ width:34px; height:34px; font-size:17px; }
+}
+body.dark #mpWrap #mpSide .mp-sdico2{ background:#222a3d; border-color:#3a3560; color:#b9aef7; }
+/* ===== web372：二分吸附预览（只左右，滑动过渡）+ 换焦描边统一 ===== */
+#mpSnap{ position:fixed; border-radius:14px; pointer-events:none;
+  background:linear-gradient(180deg, rgba(46,196,182,.16), rgba(46,196,182,.06));
+  border:2px dashed #2ec4b6; box-shadow:inset 0 0 40px rgba(46,196,182,.18), 0 12px 32px rgba(15,60,60,.10);
+  transition:left .16s cubic-bezier(.22,.61,.36,1), width .16s cubic-bezier(.22,.61,.36,1),
+             top .16s cubic-bezier(.22,.61,.36,1), height .16s cubic-bezier(.22,.61,.36,1); }
+#mpSnap::after{ content:attr(data-tip); position:absolute; left:50%; bottom:16px; transform:translateX(-50%);
+  padding:6px 14px; border-radius:999px; background:#12b3a0; color:#fff; font-size:12.5px; white-space:nowrap;
+  box-shadow:0 8px 20px rgba(15,60,60,.22); }
+#mpSnap[hidden]{ display:none; }
+/* ===== web378：最小化胶囊可拖 / 脑图让焦（点侧栏时） ===== */
+#mpChip{ touch-action:none; user-select:none; cursor:grab; }
+#mpChip:active{ cursor:grabbing; }
+#mpWrap.mp-away{ box-shadow:0 8px 26px rgba(31,35,51,.10); filter:saturate(.94); }
+#mpWrap.mp-away #mpBar{ background:linear-gradient(180deg,#eef1f3,#e2e6ea); border-color:#cfd6da; }
+#mpWrap.mp-away #mpBar #mpTitle, #mpWrap.mp-away #mpBar button{ color:#7b8590; }
+
+/* ===== web381：画布平移时禁止选字（划过卡片会把文字选上，像被复制） ===== */
+#mpStage.mp-pan, #mpStage.mp-pan *{ user-select:none !important; -webkit-user-select:none !important; }
+#mpStage.mp-pan{ -webkit-user-drag:none; cursor:grabbing; }
+#mpStage.mp-pan .mp-node{ cursor:grabbing; }
+#mpStage:not(.mp-pan) .mp-node{ user-select:text; }
+/* ===== web382：考点编辑器改成站里解析那套「单窗所见即所得」（不再源码+预览两块） ===== */
+#mpKp #mpKpPrev2{ display:none !important; }
+#mpKp .mp-rtew{ margin:4px 0 10px; }
+#mpKp .mp-rte{ min-height:190px; padding:12px 14px; background:#fff; border:1px solid var(--line,#e2e0ee);
+  border-radius:12px; line-height:1.75; font-size:13.5px; color:#22253a; outline:none;
+  box-shadow:inset 0 1px 2px rgba(31,35,51,.03); }
+#mpKp .mp-rte:focus{ border-color:#bfb2f5; box-shadow:0 0 0 3px rgba(124,108,240,.12); }
+#mpKp .mp-rte:empty:before{ content:attr(data-ph); color:#a9aec0; white-space:pre-wrap; }
+#mpKp .mp-rte h1, #mpKp .mp-rte h2{ font-size:15px; margin:6px 0 4px; }
+#mpKp .mp-rte ul, #mpKp .mp-rte ol{ padding-left:20px; margin:4px 0; }
+#mpKp .mp-rte blockquote{ margin:6px 0; padding:2px 10px; border-left:3px solid #d9d2fb; color:#5d6478; }
+#mpKp .mp-rte code{ background:#f4f2ff; border-radius:5px; padding:1px 5px; }
+#mpKp .mp-rte img{ max-width:100%; border-radius:8px; }
+body.dark #mpKp .mp-rte{ background:#1b2030; border-color:#2a3148; color:#e6e8f4; }
+/* ===== web383：组面板新增「逻辑」下拉 / 导出按钮 / 键盘可操作 ===== */
+#mpGrp .mp-gopts select#mpGLogic{ max-width:64px; }
+#mpGrp #mpGBulk [data-b="exp"]{ color:#5b46d8; border-color:#d9d2fb; }
+#mpGrp #mpGList [data-g].on{ box-shadow:0 0 0 2px rgba(124,108,240,.25) inset; }
+#mpGrp #mpGList [data-g]:focus{ outline:2px solid rgba(124,108,240,.45); outline-offset:-2px; }
+body.dark #mpGrp #mpGBulk [data-b="exp"]{ color:#c9bdff; border-color:#3b3560; }
+/* ===== web386：组面板在窄宽下按钮竖排/换行难看 ===== */
+#mpGrp{ width:min(348px, 94%); }
+#mpGrp .mp-gopts{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 5px; }
+#mpGrp .mp-gopts>span{ flex:0 0 auto; white-space:nowrap; }
+#mpGrp .mp-gopts select{ flex:0 1 auto; min-width:0; }
+#mpGrp .mp-gopts select#mpGScope{ max-width:112px; }
+#mpGrp .mp-gopts select#mpGSort{ max-width:74px; }
+#mpGrp .mp-gopts select#mpGLogic{ max-width:60px; }
+#mpGrp #mpGBulk{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 5px; }
+#mpGrp #mpGBulk>span{ flex:0 0 auto; white-space:nowrap; margin-right:2px; }
+#mpGrp #mpGBulk button{ flex:0 0 auto; white-space:nowrap; padding:2px 7px; font-size:11px; }
+
+/* ===== web387：组面板工具行一行放下 ===== */
+#mpGrp{ width:min(362px, 95%); }
+#mpGrp .mp-gopts{ gap:6px 4px; }
+#mpGrp .mp-gopts select#mpGScope{ max-width:98px; }
+#mpGrp .mp-gopts select#mpGSort{ max-width:62px; }
+#mpGrp .mp-gopts select#mpGLogic{ max-width:54px; }
+#mpGrp .mp-gopts>span{ font-size:11px; }
+/* ===== web391：手机（≤760px）把脑图窗口铺满，面板全部改成整宽 ===== */
+#mpWrap.mp-ph{ border-radius:0; box-shadow:none; }
+#mpWrap.mp-ph #mpBar{ height:40px; padding:0 6px; gap:4px; border-radius:0; }
+#mpWrap.mp-ph #mpBar #mpTitle{ font-size:12px; max-width:42%; }
+#mpWrap.mp-ph .mp-grip{ display:none; }
+#mpWrap.mp-ph #mpBar button{ width:30px; height:30px; font-size:14px; }
+#mpWrap.mp-ph #mpTools{ height:auto; min-height:36px; padding:4px 6px; gap:4px;
+  flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+#mpWrap.mp-ph #mpTools::-webkit-scrollbar{ display:none; }
+#mpWrap.mp-ph #mpTools>*{ flex:0 0 auto; }
+#mpWrap.mp-ph #mpFind input{ width:104px; height:26px; font-size:12px; }
+#mpWrap.mp-ph #mpFindPop{ width:min(320px, calc(100vw - 16px)); }
+#mpWrap.mp-ph #mpZoom{ right:8px; bottom:8px; padding:4px 6px; transform:scale(.94); transform-origin:bottom right; }
+#mpWrap.mp-ph #mpHint{ display:none; }
+/* 面板：一律整宽、贴边，别按桌面的 340/380/520 固定宽 */
+#mpWrap.mp-ph #mpSide{ left:0!important; right:0!important; width:100%!important; bottom:0; max-height:74%; border-radius:14px 14px 0 0; }
+#mpWrap.mp-ph #mpGrp{ left:4px!important; right:4px!important; width:auto!important; top:74px; max-height:calc(100% - 96px); }
+#mpWrap.mp-ph #mpKp{ left:0!important; right:0!important; width:100%!important; top:0!important; bottom:0!important; height:100%!important; border-radius:0; }
+#mpWrap.mp-ph #mpPv{ left:4px!important; right:4px!important; width:auto!important; top:56px!important; bottom:44px!important; height:auto!important; }
+#mpWrap.mp-ph #mpFiles{ left:6px!important; bottom:44px; width:min(214px, 58%); }
+#mpWrap.mp-ph #mpChip{ right:12px; bottom:14px; }
+#mpWrap.mp-ph .mp-node{ font-size:12px; }
+/* 抽屉里的两排按钮在窄屏下等分 */
+#mpWrap.mp-ph #mpSdRow2 button{ flex:1 1 0; }
+/* 手机上不要描边高亮干扰 */
+@media (max-width:760px){
+  #mpWrap{ border-radius:0!important; }
+}
+/* ===== web392：手机下标题栏/工具条/画布改成正常竖排（别互相压住） ===== */
+#mpWrap.mp-ph{ display:flex; flex-direction:column; }
+#mpWrap.mp-ph #mpBar{ position:relative; left:auto!important; top:auto!important; width:auto!important;
+  order:0; flex:0 0 auto; height:40px; margin:0; border-radius:0; }
+#mpWrap.mp-ph #mpTools{ position:relative; order:1; flex:0 0 auto; margin:0; }
+#mpWrap.mp-ph #mpStage{ position:relative; order:2; flex:1 1 auto; inset:auto!important; margin:0; min-height:0; }
+#mpWrap.mp-ph #mpRz{ display:none!important; }
+#mpWrap.mp-ph #mpZoom{ position:absolute; z-index:5; }
+/* ===== web394：手机上的标题与浮块细节 ===== */
+#mpWrap.mp-ph #mpBar #mpTitle{ display:inline-block!important; font-size:11.5px; max-width:44%; }
+#mpWrap.mp-ph #mpBack{ display:none!important; }
+#mpWrap.mp-ph #mpFil{ display:none!important; }
+#mpWrap.mp-ph #mpTools #mpHold{ display:none!important; }
+#mpWrap.mp-ph #mpFiles{ width:min(196px, 52%); max-height:40%; }
+#mpWrap.mp-ph #mpFiles .mf-row{ font-size:11px; }
+#mpWrap.mp-ph #mpSide{ max-height:70%; }
+/* ===== web399：让焦（点侧栏/题库管理器时）更像「退到后面」，而不是只换个颜色 ===== */
+#mpWrap.mp-away{ box-shadow:0 6px 18px rgba(31,35,51,.08); filter:saturate(.88) brightness(.985); }
+#mpWrap.mp-away #mpStage{ opacity:.94; }
+#mpWrap.mp-away #mpBar{ background:linear-gradient(180deg,#eef1f3,#dfe4e9); border-color:#c8d0d5; }
+#mpWrap.mp-away #mpBar #mpTitle{ color:#8a939c; }
+#mpWrap.mp-away #mpZoom, #mpWrap.mp-away #mpFiles, #mpWrap.mp-away #mpHint{ opacity:.9; }
+/* ===== web402：让焦时【不要】给 #mpWrap 加 filter =====
+   filter 会给 fixed 子元素造一个包含块，标题栏（top/left 按视口写）就会被
+   当成相对窗口定位，于是整条标题栏跑到画布中间 —— 这就是「失焦后找不到标题栏」。
+   压低观感改用 stage 的 opacity，不动包含块。 */
+#mpWrap.mp-away{ filter:none !important; }
+#mpWrap.mp-away #mpStage{ opacity:.93; filter:saturate(.9) brightness(.99); }
+#mpWrap.mp-away #mpBar{ background:linear-gradient(180deg,#eef1f3,#e2e6ea); border-color:#cfd6da; }
+#mpWrap.mp-away #mpBar #mpTitle, #mpWrap.mp-away #mpBar button{ color:#7b8590; }
+/* ===== web404：抽屉「下拉手势」设置面板 ===== */
+#mpSdSet{ position:fixed; z-index:30097; width:min(280px, 88vw); padding:12px 13px 11px; border-radius:12px;
+  background:rgba(255,255,255,.98); border:1px solid var(--line); box-shadow:0 18px 40px rgba(31,35,51,.18); display:none; }
+#mpSdSet.show{ display:block; }
+#mpSdSet .mp-sds-h{ font-size:12.5px; font-weight:600; color:var(--ink); margin-bottom:8px; }
+#mpSdSet .mp-sds-r{ display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--sub); margin-bottom:6px; }
+#mpSdSet .mp-sds-r b{ color:#5b46d8; font-size:12px; }
+#mpSdSet input[type=range]{ width:100%; accent-color:#7c6cf0; }
+#mpSdSet .mp-sds-t{ margin-top:7px; font-size:11px; line-height:1.6; color:var(--sub); }
+#mpSdSet .mp-sds-b{ display:flex; gap:8px; margin-top:10px; }
+#mpSdSet .mp-sds-b button{ flex:1; height:28px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:11.5px; cursor:pointer; }
+#mpSdSet .mp-sds-b button#mpSdSetX{ background:#7c6cf0; border-color:#7c6cf0; color:#fff; }
+body.dark #mpSdSet{ background:rgba(32,34,44,.98); }
+/* ===== web411：小窗压到脑图上时的倒计时提示 ===== */
+#mpPipTip{ position:absolute; right:14px; top:52px; padding:5px 11px; border-radius:999px;
+  background:rgba(18,179,160,.94); color:#fff; font-size:11.5px; font-weight:600; letter-spacing:.2px;
+  box-shadow:0 8px 22px rgba(18,179,160,.35); pointer-events:none; opacity:0; transition:opacity .14s ease; z-index:30080; }
+#mpPipTip.show{ opacity:1; }
+#mpWrap.dzhover::after{ box-shadow:inset 0 0 46px rgba(46,196,182,.22), 0 0 30px rgba(46,196,182,.45) !important; }
+#mpWrap.dzhot::after{ box-shadow:inset 0 0 70px rgba(18,179,160,.34), 0 0 44px rgba(18,179,160,.55) !important; }
+/* ===== web413：拖小窗的光效三段 =====
+   dzarm  = 刚拿起小窗（还没进脑图）：静态一圈青光，告诉人「可以往这儿放」
+   dzpull = 进了脑图（重叠 ≥34%）：动态脉冲 + 流动虚线，像被吸进去
+   dzflash= 松手换中心那一瞬：一下亮闪 + 轻微收缩 */
+#mpWrap.dzarm::after{ content:''; position:absolute; inset:0; border-radius:16px; pointer-events:none; z-index:8;
+  border:2px solid rgba(46,196,182,.55); box-shadow:0 0 0 1px rgba(46,196,182,.25), 0 0 22px rgba(46,196,182,.28); }
+#mpWrap.dzpull::after{ animation:mpAbsorb 1.05s ease-in-out infinite; }
+#mpWrap.dzpull{ transition:transform .18s ease; }
+@keyframes mpAbsorb{
+  0%  { box-shadow:inset 0 0 34px rgba(46,196,182,.16), 0 0 20px rgba(46,196,182,.26); border-color:rgba(46,196,182,.55); }
+  50% { box-shadow:inset 0 0 88px rgba(46,196,182,.42), 0 0 46px rgba(46,196,182,.55); border-color:rgba(18,179,160,.95); }
+  100%{ box-shadow:inset 0 0 34px rgba(46,196,182,.16), 0 0 20px rgba(46,196,182,.26); border-color:rgba(46,196,182,.55); }
+}
+#mpWrap.dzflash{ animation:mpFlash .42s ease-out 1; }
+@keyframes mpFlash{
+  0%  { transform:scale(1); box-shadow:0 0 0 0 rgba(18,179,160,0); }
+  35% { transform:scale(.994); box-shadow:0 0 46px 6px rgba(18,179,160,.55), inset 0 0 60px rgba(18,179,160,.35); }
+  100%{ transform:scale(1); box-shadow:0 0 0 0 rgba(18,179,160,0); }
+}
+@media (prefers-reduced-motion: reduce){
+  #mpWrap.dzpull::after, #mpWrap.dzflash{ animation:none !important; }
+}
+
+/* =====================================================================
+   web418 · 动效层（keyframes 全部取自用户给的 20 个 json 预设）
+   entrance: bounce-in / zoom-in / fade-in-up / fade-in-down / slide-in-right
+   feedback: elastic-scale / progress-fill / stagger-fade-in
+   ===================================================================== */
+@keyframes bounce-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  70% {
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes rotate-in {
+  from {
+    opacity: 0;
+    transform: rotate(-180deg);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes elastic-scale {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  60% {
+    transform: scale(0.92);
+  }
+  75% {
+    transform: scale(1.05);
+  }
+  90% {
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes counter-roll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(var(--counter-target, -9) * -1em));
+  }
+}
+
+@keyframes spinner-dot-bounce {
+  0%, 80%, 100% {
+    transform: scale(0);
+    opacity: 0.5;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes progress-fill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+@keyframes stagger-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-out-right {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes scale-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes morph-transition {
+  0%, 100% {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background-color: #6366f1;
+  }
+  50% {
+    width: 120px;
+    height: 40px;
+    border-radius: 12px;
+    background-color: #ec4899;
+  }
+}
+
+@keyframes slide-in-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes crossfade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fade-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ---- 画布节点：bounce-in + 交错（保住 translate(-50%,-50%) 居中） ---- */
+@keyframes mpNodeIn {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(.3); }
+  50%  { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  70%  { transform: translate(-50%, -50%) scale(.95); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+#mpNodes .mp-node.in { animation: mpNodeIn 600ms cubic-bezier(.34,1.56,.64,1) both; animation-delay: var(--ad, 0ms); }
+
+/* ---- 组列表：stagger-children ---- */
+#mpGrp .mp-grow2.gin { animation: fade-in-up 320ms cubic-bezier(.16,1,.3,1) both; animation-delay: var(--ad, 0ms); }
+
+/* ---- 面板进场 ---- */
+#mpKp.show    { animation: slide-in-right 320ms cubic-bezier(.16,1,.3,1) both; }
+#mpGrp.show   { animation: slide-in-right 280ms cubic-bezier(.16,1,.3,1) both; }
+#mpFindPop.show { animation: fade-in-down 220ms cubic-bezier(.16,1,.3,1) both; transform-origin: top left; }
+#mpCtx.show   { animation: elastic-scale 260ms cubic-bezier(.34,1.56,.64,1) both; transform-origin: top left; }
+#mpPv.show    { animation: zoom-in 300ms cubic-bezier(.16,1,.3,1) both; transform-origin: bottom left; }
+#mpVw.show    { animation: crossfade-in 240ms ease-in-out both; }
+#mpPick.show, #mpAi.show, #mpAg.show, #mpRq.show { animation: crossfade-in 200ms ease-in-out both; }
+#mpSdSet.show { animation: elastic-scale 260ms cubic-bezier(.34,1.56,.64,1) both; transform-origin: top right; }
+#mpChip:not([hidden]) { animation: bounce-in 460ms cubic-bezier(.34,1.56,.64,1) both; }
+
+/* ---- 精搜：progress-bar 预设做顶部进度条 ---- */
+#mpProbeBar { position: absolute; left: 0; right: 0; top: 0; height: 3px; z-index: 30075;
+  pointer-events: none; overflow: hidden; background: rgba(46,196,182,.12); }
+#mpProbeBar::after { content: ''; display: block; height: 100%; width: 40%; border-radius: 3px;
+  background: linear-gradient(90deg, #7c6cf0, #2ec4b6);
+  animation: progress-fill 1.05s cubic-bezier(.4,0,.2,1) infinite; }
+
+/* ---- 当前组名：underline-draw ---- */
+#mpGrp .mp-grow2.on .gmain b { position: relative; }
+#mpGrp .mp-grow2.on .gmain b::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px;
+  height: 2px; border-radius: 2px; background: currentColor; opacity: .55;
+  transform-origin: left; animation: mpUnderline 340ms cubic-bezier(.4,0,.2,1) both; }
+@keyframes mpUnderline { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #mpNodes .mp-node.in, #mpGrp .mp-grow2.gin, #mpKp.show, #mpGrp.show, #mpFindPop.show,
+  #mpCtx.show, #mpPv.show, #mpVw.show, #mpPick.show, #mpAi.show, #mpAg.show, #mpRq.show,
+  #mpSdSet.show, #mpChip:not([hidden]), #mpProbeBar::after, #mpGrp .mp-grow2.on .gmain b::after {
+    animation: none !important;
+  }
+}
+
+/* ===== web424：考点总结 = Markdown 源码 + 实时显示（照导入页 #ta + #preview） ===== */
+#mpKp #mpKpMd.mp-mdta{
+  display:block; width:100%; min-height:150px; box-sizing:border-box;
+  font:12.5px/1.68 ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+  color:#2b2f3d; background:#fbfaff; border:1px dashed #dcd5f4; border-radius:12px;
+  padding:10px 12px; resize:vertical; outline:none;
+  white-space:pre-wrap; tab-size:2;
+}
+#mpKp #mpKpMd.mp-mdta:focus{ border-color:#b9adf5; background:#fff; box-shadow:0 0 0 3px rgba(124,108,240,.12); }
+#mpKp #mpKpMd.mp-mdta::placeholder{ color:#a9a3c0; }
+#mpKp .mp-kpsub2{ margin:10px 0 6px; font-size:11.5px; color:#6b7186; display:flex; gap:6px; align-items:center; }
+#mpKp .mp-kpsub2 i.mp-kpah{ font-style:normal; color:#a09abc; }
+#mpKp #mpKpPrev2{
+  display:block!important; min-height:74px; padding:12px 14px; margin-top:2px;
+  background:#fff; border:1px solid var(--line); border-radius:12px;
+  font-size:13px; line-height:1.78; color:#2b2f3d; overflow:auto; max-height:320px;
+}
+#mpKp #mpKpPrev2:empty::before{ content:'上面写点东西，这里就会出现渲染结果'; color:#a9a3c0; font-size:12px; }
+#mpKp #mpKpPrev2 h1{ font-size:18px; margin:6px 0 8px; }
+#mpKp #mpKpPrev2 h2{ font-size:15.5px; margin:12px 0 6px; }
+#mpKp #mpKpPrev2 h3{ font-size:14px; margin:10px 0 5px; }
+#mpKp #mpKpPrev2 p{ margin:6px 0; }
+#mpKp #mpKpPrev2 ul,#mpKp #mpKpPrev2 ol{ margin:6px 0 6px 20px; }
+#mpKp #mpKpPrev2 li{ margin:2px 0; }
+#mpKp #mpKpPrev2 blockquote{ margin:8px 0; padding:6px 12px; border-left:3px solid #cfc6f7; background:#f8f6ff; color:#4d4766; border-radius:0 8px 8px 0; }
+#mpKp #mpKpPrev2 code{ background:#f3f1fb; border-radius:5px; padding:1px 5px; font-size:12px; }
+#mpKp #mpKpPrev2 pre{ background:#f7f5fd; border-radius:10px; padding:10px 12px; overflow:auto; }
+body.dark #mpKp #mpKpMd.mp-mdta{ background:#20222e; color:#e7e5f2; border-color:#3a3a52; }
+body.dark #mpKp #mpKpPrev2{ background:#1b1d27; border-color:#33334a; color:#e7e5f2; }
+body.dark #mpKp #mpKpPrev2 blockquote{ background:#242634; color:#cfcbe4; border-left-color:#5b4f9e; }
+/* ===== web425：中心题下方的卡片改用 fade-in-up（不弹跳、保住居中） ===== */
+@keyframes mpInUp{
+  from { opacity:0; transform:translate(-50%, calc(-50% + 26px)) scale(.985); }
+  60%  { opacity:1; }
+  to   { opacity:1; transform:translate(-50%, -50%) scale(1); }
+}
+#mpNodes .mp-node.in.inb{
+  animation: mpInUp .58s cubic-bezier(.16,1,.3,1) both;
+  animation-delay: var(--ad, 0ms);
+}
+@media (prefers-reduced-motion: reduce){
+  #mpNodes .mp-node.in.inb{ animation: none !important; }
+}
+/* ===== web429：题目抽屉出来要有「效果」（之前没有 transition，直接啪一下出现） ===== */
+#mpWrap #mpSide{
+  transition: transform .34s cubic-bezier(.16,1,.3,1), opacity .2s ease, box-shadow .24s ease;
+  opacity:0;
+  will-change:transform;
+}
+#mpWrap #mpSide.show{ opacity:1; }
+/* 内容随抽屉上滑，稍微错开一点，看上去像被“抽”出来 */
+@keyframes mpSheetRow{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:none; } }
+#mpWrap #mpSide.show .mp-sdh{ animation: mpSheetRow .34s cubic-bezier(.16,1,.3,1) both; }
+#mpWrap #mpSide.show .mp-sdbody > *{ animation: mpSheetRow .36s cubic-bezier(.16,1,.3,1) both; }
+#mpWrap #mpSide.show .mp-sdbody > *:nth-child(1){ animation-delay:.04s; }
+#mpWrap #mpSide.show .mp-sdbody > *:nth-child(2){ animation-delay:.08s; }
+#mpWrap #mpSide.show .mp-sdbody > *:nth-child(3){ animation-delay:.12s; }
+#mpWrap #mpSide.show .mp-sdbody > *:nth-child(4){ animation-delay:.16s; }
+@media (prefers-reduced-motion: reduce){
+  #mpWrap #mpSide, #mpWrap #mpSide.show .mp-sdh, #mpWrap #mpSide.show .mp-sdbody > *{ transition:none!important; animation:none!important; }
+}
+/* ===== web430：抽屉用 keyframes 进场（首次打开也一定播，不依赖 transition 起始值） ===== */
+@keyframes mpSheetIn{
+  from{ opacity:0; transform:translateX(-50%) translateY(26px); }
+  to  { opacity:1; transform:translateX(-50%) translateY(0); }
+}
+#mpWrap #mpSide.show{ animation: mpSheetIn .34s cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion: reduce){ #mpWrap #mpSide.show{ animation:none!important; } }
+/* ===== web431：考点总结 = 站里「解析块」同款 rich-edit（就地编辑，本身即显示） ===== */
+#mpKp #mpKpMd.mp-kprich{
+  min-height:320px; max-height:58vh; overflow:auto;
+  padding:12px 14px; background:#fff; border:1px solid var(--line); border-radius:12px;
+  font-size:13px; line-height:1.8; color:#2b2f3d; outline:none;
+}
+#mpKp #mpKpMd.mp-kprich:focus{ border-color:#b9adf5; box-shadow:0 0 0 3px rgba(124,108,240,.12); }
+#mpKp #mpKpMd.mp-kprich:empty::before{
+  content:'# 一句话\A**考点**是什么、判据、易错点……';
+  white-space:pre-wrap; color:#a9a3c0; font-size:12px;
+}
+#mpKp #mpKpMd.mp-kprich h1{ font-size:19px; margin:8px 0; }
+#mpKp #mpKpMd.mp-kprich h2{ font-size:16px; margin:10px 0 6px; }
+#mpKp #mpKpMd.mp-kprich h3{ font-size:14.5px; margin:8px 0 5px; }
+#mpKp #mpKpMd.mp-kprich ul,#mpKp #mpKpMd.mp-kprich ol{ margin:6px 0 6px 20px; }
+#mpKp #mpKpMd.mp-kprich blockquote{ margin:8px 0; padding:6px 12px; border-left:3px solid #cfc6f7; background:#f8f6ff; border-radius:0 8px 8px 0; }
+#mpKp #mpKpMd.mp-kprich code{ background:#f3f1fb; border-radius:5px; padding:1px 5px; font-size:12px; }
+#mpKp #mpKpMd.mp-kprich pre{ background:#f7f5fd; border-radius:10px; padding:10px 12px; overflow:auto; }
+#mpKp #mpKpPrev2{ display:none !important; }
+body.dark #mpKp #mpKpMd.mp-kprich{ background:#1b1d27; color:#e7e5f2; border-color:#33334a; }
+body.dark #mpKp #mpKpMd.mp-kprich blockquote{ background:#232533; border-left-color:#5b4f9e; color:#cfcbe4; }
+/* ===== web432：考点全屏要真居中（.show 的 slide-in-right 动画把 translate(-50%,-50%) 冲掉了） ===== */
+#mpKp.full{ animation: none !important; transform: translate(-50%,-50%) !important; }
+/* 考点总结编辑器跟着面板底色走，暗色主题里不要单独变深 */
+body.dark #mpKp #mpKpMd.mp-kprich{
+  background:#fff !important; color:#2b2f3d !important; border-color:#e2e0ee !important;
+}
+body.dark #mpKp #mpKpMd.mp-kprich blockquote{ background:#f8f6ff !important; color:#4d4766 !important; }
+/* ===== web433：面板是浅色的，里面的工具条却吃到了暗色变量 → 深色条 + 白字白底 ===== */
+#mpKp #mpRteBar{ background:#f7f6fc; border-color:#e8e5f4; }
+#mpKp #mpRteBar button{ background:#fff; color:#4a4560; border-color:#e4e1f2; }
+#mpKp #mpRteBar button:hover{ background:#f1edff; border-color:#cfc4f5; color:#5a3fd6; }
+#mpKp #mpRteBar .mp-rseg{ background:#e6e2f4; }
+body.dark #mpKp #mpRteBar{ background:#f7f6fc !important; border-color:#e8e5f4 !important; }
+body.dark #mpKp #mpRteBar button{ background:#fff !important; color:#4a4560 !important; border-color:#e4e1f2 !important; }
+/* ===== web434：暗色主题下考点面板整块要变深（否则白底 + 浅色字 = 糊成一片） ===== */
+body.dark #mpKp{
+  background:rgba(24,29,44,.97) !important;
+  border-color:#2a3148 !important;
+  color:#e7e5f2 !important;
+  box-shadow:0 24px 60px rgba(0,0,0,.5) !important;
+}
+body.dark #mpKp .mp-kpsub{ color:#9aa1bb !important; border-color:#2a3148 !important; }
+body.dark #mpKp .mp-kstat{ color:#7d849c !important; }
+body.dark #mpKp #mpKpQ,
+body.dark #mpKp .mp-kpq input{ background:#141926 !important; border-color:#2a3148 !important; color:#dfe4f2 !important; }
+body.dark #mpKp .mp-kq{ color:#dfe4f2 !important; border-color:#252b3f !important; }
+body.dark #mpKp .mp-kq b, body.dark #mpKp .mp-kq p{ color:#dfe4f2 !important; }
+body.dark #mpKp .mp-kq small, body.dark #mpKp .mp-kq i{ color:#8b92a9 !important; }
+body.dark #mpKp .mp-kbtn, body.dark #mpKp .mp-kpp button{ background:#232a3e !important; border-color:#333a52 !important; color:#cfd6ea !important; }
+body.dark #mpKp #mpRteBar{ background:#20263a !important; border-color:#2a3148 !important; }
+body.dark #mpKp #mpRteBar button{ background:#262d44 !important; color:#cfd6ea !important; border-color:#333a52 !important; }
+body.dark #mpKp #mpKpMd.mp-kprich{ background:#151a26 !important; color:#e7e5f2 !important; border-color:#33334a !important; }
+body.dark #mpKp #mpKpMd.mp-kprich blockquote{ background:#232533 !important; color:#cfcbe4 !important; }
+body.dark #mpKp #mpKpMd.mp-kprich code{ background:#232533 !important; color:#dcd8f0 !important; }
+/* ===== web435：站里的富文本右键菜单（.ctx-menu）被脑图面板压在下面 → 看不见 ===== */
+.ctx-menu{ z-index:30099 !important; }
+/* ===== web436：脑图跟着站点主题走（skin / 深色 / win95 都吃同一套变量） =====
+   站点主题在 html[data-style] 与 body.dark 上铺了一套变量：
+   --bg --card --card2 --card3 --line --text --sub --primary --primary-weak --r-l ...
+   这里把脑图的画布 / 标题栏 / 面板 / 节点 / 输入框全部改成读这些变量，
+   原来那批写死的 #efeef7 / #fff / 青绿渐变统一让位。 */
+
+/* --- 窗口本体与画布 --- */
+#mpWrap{ background:var(--bg,#eef1f7) !important; color:var(--text,#0b1220) !important; border-color:var(--line,rgba(13,23,42,.08)) !important; }
+#mpStage{ background:var(--bg,#eef1f7) !important; }
+#mpStage::before{ background-image:radial-gradient(circle, var(--line,rgba(13,23,42,.10)) 1px, transparent 1.2px) !important; }
+
+/* --- 标题栏：底 = 卡片色，文字 = 正文色（win95 另有专属样式，见文件末尾） --- */
+#mpBar{
+  background:var(--card,#fff) !important;
+  border:1px solid var(--line,rgba(13,23,42,.10)) !important;
+  border-bottom:0 !important;
+  border-radius:var(--r-l,14px) var(--r-l,14px) 0 0 !important;
+  box-shadow:0 -6px 20px rgba(0,0,0,.06) !important;
+  color:var(--text,#0b1220) !important;
+}
+#mpBar #mpTitle{ color:var(--text,#0b1220) !important; }
+#mpBar #mpBar .mp-grip{ color:var(--sub,#6b7186) !important; }
+#mpBar button{ color:var(--text,#0b1220) !important; background:transparent !important; }
+#mpBar button:hover{ background:var(--primary-soft,rgba(13,148,136,.10)) !important; }
+
+/* --- 工具条 / 输入框 / 下拉 --- */
+#mpTools{ background:var(--card2,var(--card,#fff)) !important; border-bottom:1px solid var(--line,rgba(13,23,42,.08)) !important; color:var(--text,#0b1220) !important; }
+#mpTools input,#mpTools select,#mpFindQ,#mpFindType,#mpLayout,#mpFil label{
+  background:var(--card,#fff) !important; color:var(--text,#0b1220) !important;
+  border:1px solid var(--line,rgba(13,23,42,.10)) !important;
+  border-radius:var(--r-s,8px) !important;
+}
+#mpTools .mp-tbtn,#mpTools button,#mpFil label{ color:var(--text,#0b1220) !important; }
+#mpTools .mp-tbtn.on,#mpFil input:checked+span{ background:var(--primary-weak,var(--primary-soft,#e6faf7)) !important; color:var(--primary,#0d9488) !important; border-color:var(--primary-line,var(--line)) !important; }
+
+/* --- 节点卡片 --- */
+#mpStage .mp-node{
+  background:var(--card,#fff) !important;
+  color:var(--text,#0b1220) !important;
+  border:1px solid var(--line,rgba(13,23,42,.10)) !important;
+  border-radius:var(--r-m,12px) !important;
+  box-shadow:var(--sh-card,0 1px 2px rgba(13,23,42,.05),0 8px 24px rgba(13,23,42,.06)) !important;
+}
+#mpStage .mp-node .mp-head{ color:var(--sub,#6b7186) !important; }
+#mpStage .mp-node .mp-pill{ background:var(--primary-weak,#efecff) !important; color:var(--primary,#7c6cf0) !important; }
+#mpStage .mp-node.sel{ box-shadow:0 0 0 2px var(--primary,#7c6cf0), 0 14px 34px rgba(0,0,0,.18) !important; }
+#mpStage .mp-node.tag{ background:var(--card,#fff) !important; }
+#mpStage .mp-node.file{ background:var(--card2,#fff) !important; }
+
+/* --- 浮动面板：统一底 / 边 / 字 / 圆角 --- */
+#mpWrap #mpSide,#mpWrap #mpFiles,#mpWrap #mpPv,#mpWrap #mpKp,#mpWrap #mpGrp,#mpWrap #mpPick,
+#mpWrap #mpVw,#mpWrap #mpCtx,#mpWrap #mpSnap,#mpWrap #mpAi,#mpWrap #mpAg,#mpWrap #mpRq,
+#mpWrap #mpNoteEd,#mpWrap #mpFindPop,#mpWrap #mpSdSet,#mpWrap #mpDraft,#mpWrap #mpChip{
+  background:var(--card,#fff) !important;
+  color:var(--text,#0b1220) !important;
+  border:1px solid var(--line,rgba(13,23,42,.10)) !important;
+  border-radius:var(--r-l,14px) !important;
+  box-shadow:var(--sh-2,0 18px 40px rgba(13,23,42,.12)) !important;
+}
+#mpWrap #mpKp{ border-radius:var(--r-l,14px) !important; }
+#mpWrap .mp-sub,#mpWrap .mp-kpsub,#mpWrap .mp-gFoot,#mpWrap .mp-sdhint,#mpWrap small{ color:var(--sub,#6b7186) !important; }
+
+/* --- 考点面板内部（压过 body.dark 那批写死色） --- */
+#mpWrap #mpKp .mp-kq{ color:var(--text,#0b1220) !important; border-color:var(--line,rgba(13,23,42,.08)) !important; }
+#mpWrap #mpKp .mp-kq.b{ color:var(--primary,#7c6cf0) !important; }
+#mpWrap #mpKp .mp-kq small,#mpWrap #mpKp .mp-kq i{ color:var(--sub,#6b7186) !important; }
+#mpWrap #mpKp #mpKpQ,#mpWrap #mpKp .mp-kpq input{ background:var(--card2,#fff) !important; color:var(--text,#0b1220) !important; border:1px solid var(--line,rgba(13,23,42,.10)) !important; }
+#mpWrap #mpKp .mp-kbtn,#mpWrap #mpKp .mp-kpp button{ background:var(--card,#fff) !important; color:var(--text,#0b1220) !important; border:1px solid var(--line,rgba(13,23,42,.10)) !important; border-radius:var(--r-s,8px) !important; }
+#mpWrap #mpKp #mpRteBar{ background:var(--card3,#f7f6fc) !important; border-color:var(--line,rgba(13,23,42,.08)) !important; }
+#mpWrap #mpKp #mpRteBar button{ background:var(--card,#fff) !important; color:var(--text,#0b1220) !important; border:1px solid var(--line,rgba(13,23,42,.10)) !important; }
+#mpWrap #mpKp #mpKpMd.mp-kprich{ background:var(--card2,#fff) !important; color:var(--text,#0b1220) !important; border:1px solid var(--line,rgba(13,23,42,.10)) !important; border-radius:var(--r-s,10px) !important; }
+#mpWrap #mpKp #mpKpMd.mp-kprich blockquote{ background:var(--primary-weak,#f8f6ff) !important; color:var(--sub,#4d4766) !important; border-left-color:var(--primary,#7c6cf0) !important; }
+#mpWrap #mpKp #mpKpMd.mp-kprich code,#mpWrap #mpKp #mpKpMd.mp-kprich pre{ background:var(--card3,#f3f1fb) !important; color:var(--text,#0b1220) !important; }
+
+/* --- 缩放条 / 提示条 / 胶囊 --- */
+#mpZoom{ background:var(--card,#fff) !important; color:var(--text,#0b1220) !important; border:1px solid var(--line,rgba(13,23,42,.10)) !important; border-radius:var(--r-s,11px) !important; }
+#mpZoom button{ color:var(--text,#0b1220) !important; }
+#mpHint{ background:var(--text,rgba(31,35,51,.82)) !important; color:var(--card,#fff) !important; }
+#mpWrap #mpChip{ background:var(--card,#fff) !important; color:var(--text,#0b1220) !important; }
+
+/* --- win95：标题栏走 Windows 蓝渐变，其余面板用凸起边框 --- */
+html[data-style="win95"] #mpBar{
+  background:linear-gradient(90deg,var(--w95-title1,#000080),var(--w95-title2,#1084d0)) !important;
+  border:1px solid #000 !important; border-bottom:0 !important; border-radius:0 !important;
+}
+html[data-style="win95"] #mpBar #mpTitle,html[data-style="win95"] #mpBar button,html[data-style="win95"] #mpBar .mp-grip{ color:#fff !important; }
+html[data-style="win95"] #mpBar button:hover{ background:rgba(255,255,255,.18) !important; }
+html[data-style="win95"] #mpWrap #mpSide,html[data-style="win95"] #mpWrap #mpFiles,html[data-style="win95"] #mpWrap #mpKp,
+html[data-style="win95"] #mpWrap #mpGrp,html[data-style="win95"] #mpWrap #mpPv,html[data-style="win95"] #mpWrap #mpPick,
+html[data-style="win95"] #mpWrap #mpVw,html[data-style="win95"] #mpWrap #mpCtx,html[data-style="win95"] #mpWrap #mpRq,
+html[data-style="win95"] #mpWrap #mpAi,html[data-style="win95"] #mpWrap #mpAg,html[data-style="win95"] #mpWrap #mpNoteEd,
+html[data-style="win95"] #mpWrap #mpFindPop,html[data-style="win95"] #mpWrap #mpSdSet,html[data-style="win95"] #mpWrap #mpChip{
+  border-radius:0 !important; box-shadow:none !important; border:1px solid #000 !important;
+  background:var(--w95-face,#c0c0c0) !important; color:#0a0a0a !important;
+}
+html[data-style="win95"] #mpStage .mp-node{ border-radius:0 !important; box-shadow:var(--w95-out,none) !important; background:var(--w95-face,#c0c0c0) !important; color:#0a0a0a !important; }
+html[data-style="win95"] #mpStage .mp-node .mp-pill{ background:#000080 !important; color:#fff !important; border-radius:0 !important; }
+html[data-style="win95"] #mpStage{ background:#008080 !important; }
+html[data-style="win95"] #mpWrap{ background:#008080 !important; border:1px solid #000 !important; border-radius:0 !important; }
+html[data-style="win95"] #mpTools{ background:var(--w95-face,#c0c0c0) !important; }
+html[data-style="win95"] #mpTools input,html[data-style="win95"] #mpTools select{ border-radius:0 !important; box-shadow:var(--w95-field,none) !important; background:#fff !important; }
+html[data-style="win95"] #mpZoom,html[data-style="win95"] #mpHint{ border-radius:0 !important; }
+
+/* ===== web440：编辑器右键「在题库里找相关题」的弹层要盖在脑图之上 ===== */
+.sim-mask{ z-index:30120 !important; }
+.sim-mask .sim-panel{ z-index:30121 !important; }
+/* ===== web441：路径模式按钮 ===== */
+#mpTools #mpPath{ flex:0 0 auto; height:26px; padding:0 9px; border-radius:8px;
+  border:1px solid var(--line,#e4e0f0); background:var(--card,#fff); color:var(--sub,#6b7186);
+  font-size:12px; line-height:1; cursor:pointer; white-space:nowrap; }
+#mpTools #mpPath:hover{ border-color:#c9bdf7; color:#5a3fd6; }
+#mpTools #mpPath.on{ background:var(--primary-weak,#efecff); border-color:var(--primary,#7c6cf0);
+  color:var(--primary,#5a3fd6); box-shadow:0 0 0 2px rgba(124,92,255,.14); font-weight:600; }
+/* ===== web448：🧹 理顺 按钮（跟 🧭 路径 同一套外观） ===== */
+#mpTools #mpTidy{ flex:0 0 auto; height:26px; padding:0 9px; border-radius:8px;
+  border:1px solid var(--line,#e4e0f0); background:var(--card,#fff); color:var(--sub,#6b7186);
+  font-size:12px; line-height:1; cursor:pointer; white-space:nowrap; }
+#mpTools #mpTidy:hover{ border-color:#c9bdf7; color:#5a3fd6; }
+/* ===== web452：分级显示（LOD）——缩得越小画得越少，图大了也不卡 ===== */
+#mpWrap.lod1 .mp-node .mp-t{ -webkit-line-clamp:2; }
+#mpWrap.lod2 .mp-node .mp-t{ -webkit-line-clamp:1; max-height:1.45em; overflow:hidden; }
+#mpWrap.lod2 .mp-node .mp-pill{ transform:scale(.92); }
+#mpWrap.lod3 .mp-node .mp-t{ display:none; }
+#mpWrap.lod3 .mp-node .mp-h{ font-size:10px; letter-spacing:0; }
+#mpWrap.lod3 .mp-node .mp-pill{ transform:scale(.85); }
+#mpWrap.lod3 .mp-node .mp-k{ font-size:10px; }
+#mpWrap.lod3 .mp-node{ box-shadow:none; }
+/* 大图模式：关掉光晕层与虚线动画，重绘更快 */
+#mpWrap.perf #mpGlowG{ display:none; }
+/* ===== web460：长按进度环（蓝光从左上角绕一圈） ===== */
+#mpRing{ will-change:transform; }
+#mpRing .mpr-arc{ animation:none; }
+#mpWrap.dzarm #mpRing{ display:none; }
+/* ===== web464：长按设置项收窄，别把工具条挤成两行 ===== */
+#mpLongBox{ display:inline-flex; align-items:center; gap:4px; font-size:11px; opacity:.85; }
+#mpLongBox input{ width:44px; padding:1px 4px; font-size:11px; }
+/* ===== web470：分层布局的层参考线（借 GNN k-hop：第 k 层 = 点 k 下） ===== */
+#mpEdgeG line.mp-layline{ stroke: var(--line, #e2e0ee); stroke-width: 1; stroke-dasharray: 2 9; opacity: .75; }
+#mpEdgeG text.mp-laytxt{ fill: var(--sub, #8b8aa0); font-weight: 600; font-size: calc(12px * var(--iz, 1)); font-family: ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+/* ===== web473：分层（同心环）的层圈 ===== */
+#mpEdgeG circle.mp-layring{ fill: none; stroke: var(--line, #e2e0ee); stroke-width: 1; stroke-dasharray: 3 10; opacity: .7; }
+/* ===== web478：组别管理器「类型」筛选 + 路径组标识 ===== */
+#mpGrp #mpGKind{ width: 86px; }
+#mpGrp .gmain .gpath{ font-style: normal; font-size: 12px; margin-left: 4px; padding: 0 4px; border-radius: 6px;
+  background: rgba(46,196,182,.16); color: #12a393; }
+body.dark #mpGrp .gmain .gpath{ background: rgba(46,196,182,.22); color: #6fe3d6; }
+/* ===== web496：树形布局里，越往外层的卡片越窄（层内才放得下、束也更清楚） ===== */
+#mpWrap.lay-tree .mp-node[data-dep="2"]{ width:240px; }
+#mpWrap.lay-tree .mp-node[data-dep="3"]{ width:214px; }
+#mpWrap.lay-tree .mp-node[data-dep="4"],#mpWrap.lay-tree .mp-node[data-dep="5"],
+#mpWrap.lay-tree .mp-node[data-dep="6"],#mpWrap.lay-tree .mp-node[data-dep="7"]{ width:196px; }
+#mpWrap.lay-tree .mp-node[data-dep="4"] .mp-t,#mpWrap.lay-tree .mp-node[data-dep="5"] .mp-t{ font-size:11.5px; }
+
+
+/* ===== web528：站里的「AI 变式题」面板被请进脑图窗口 ===== */
+#mpVar{
+  position:absolute; right:12px; top:52px; width:min(520px,46%); max-height:calc(100% - 96px);
+  overflow:auto; z-index:30055;
+  background:var(--card,#fff); border:1px solid var(--line,#e5e2f0);
+  border-radius:14px; box-shadow:0 18px 40px rgba(20,24,40,.22);
+  padding:10px 12px 12px;
+}
+#mpVar[hidden]{ display:none !important; }
+#mpVar .vpanel{ border:0; box-shadow:none; background:transparent; padding:0; }
+#mpVar .vhead{ margin:0 0 8px; }
+
+
+/* ===== web530：现场加题的挑选面板 ===== */
+#mpQAdd{
+  position:fixed; inset:0; z-index:30095; display:none;
+  background:rgba(14,18,30,.42); backdrop-filter:blur(1.5px);
+}
+#mpQAdd.show{ display:flex; align-items:center; justify-content:center; }
+#mpQAdd .qac{
+  width:min(560px,92vw); max-height:min(620px,84vh); display:flex; flex-direction:column;
+  background:var(--card,#fff); color:var(--text,#1f2333);
+  border:1px solid var(--line,#e5e2f0); border-radius:16px;
+  box-shadow:0 26px 60px rgba(10,14,26,.34); padding:14px 16px 12px;
+  animation:mpInUp2 .24s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes mpInUp2{ from{opacity:0; transform:translateY(14px) scale(.985)} to{opacity:1; transform:none} }
+#mpQAdd .qah{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+#mpQAdd .qah b{ font-size:13.5px; }
+#mpQAdd .grow{ flex:1; }
+#mpQAdd .qax{
+  height:26px; padding:0 10px; border-radius:8px; cursor:pointer;
+  border:1px solid var(--line,#e5e2f0); background:transparent; color:var(--sub,#6b7186); font-size:12px;
+}
+#mpQAdd .qaq{
+  height:32px; padding:0 10px; margin-bottom:8px; border-radius:9px; font-size:12.5px;
+  border:1px solid var(--line,#e5e2f0); background:var(--bg,#f7f6fc); color:inherit;
+}
+#mpQAdd .qal{ overflow:auto; flex:1; min-height:80px; }
+#mpQAdd .qar{
+  display:flex; align-items:baseline; gap:10px; padding:8px 9px; border-radius:9px; cursor:pointer;
+  border-bottom:1px solid var(--line,#eeeaf7);
+}
+#mpQAdd .qar:hover{ background:var(--primary-weak,#efecff); }
+#mpQAdd .qar b{ font-weight:600; font-size:12.5px; flex:1; }
+#mpQAdd .qar i{ font-style:normal; font-size:11px; color:var(--sub,#6b7186); white-space:nowrap; }
+#mpQAdd .qa0{ padding:18px; text-align:center; color:var(--sub,#6b7186); font-size:12px; }
+body.dark #mpQAdd .qac{ background:#181d2c; color:#e7e5f2; border-color:#2a3148; }
+body.dark #mpQAdd .qar{ border-color:#252b40; }
+body.dark #mpQAdd .qaq{ background:#10151f; border-color:#2a3148; color:#e7e5f2; }
+
+/* ===== web532：AI 分析弹窗——层级抬到最上、窄屏也能看到按钮 ===== */
+#mpAi{ z-index:30130 !important; padding:10px; }
+#mpAi .mp-ai{ max-height:88vh; }
+#mpAi .mp-aic{ overflow:auto; -webkit-overflow-scrolling:touch; }
+#mpAi .mp-aif2{ position:sticky; bottom:0; padding-top:8px; padding-bottom:2px; background:inherit; }
+#mpAi .mp-kbtn{ min-height:32px; }
+/* ===== web536：题目级 AI 解析写完后的高亮提示 ===== */
+#mpSdBody .mp-sdai.flash{ animation: mpAiFlash 1.3s ease; }
+@keyframes mpAiFlash{
+  0%{ background:rgba(124,108,240,.20); }
+  100%{ background:transparent; }
+}
+/* ===== web540：变式节点的小徽标 ===== */
+#mpNodes .mp-node.variant .mp-pill.v{ background:rgba(124,108,240,.16); color:#5b46d6; }
+body.dark #mpNodes .mp-node.variant .mp-pill.v{ background:rgba(159,143,255,.22); color:#cfc4ff; }
+/* ===== web542：过滤提示胶囊 ===== */
+#mpFilNote{ position:absolute; left:14px; bottom:44px; z-index:30025; padding:6px 12px; border-radius:999px;
+  background:rgba(232,168,60,.16); border:1px solid rgba(232,168,60,.55); color:#8a5a00; font-size:12px; cursor:pointer; }
+body.dark #mpFilNote{ background:rgba(232,168,60,.18); color:#ffd28a; border-color:rgba(232,168,60,.5); }
+#mpFilNote:hover{ background:rgba(232,168,60,.28); }
+/* ===== web547 heavy：节点一多就关掉阴影/动效，先保住流畅 ===== */
+#mpWrap.heavy .mp-node{ box-shadow:none !important; transition:none !important; }
+#mpWrap.heavy .mp-node .mp-pill{ box-shadow:none !important; }
+#mpWrap.heavy #mpGlowG{ display:none !important; }
+#mpWrap.heavy .mp-node.in{ animation:none !important; }
+
+/* ===== web553：AI 精搜节点上显示「为什么像」 ===== */
+#mpNodes .mp-node .mp-why{ margin:2px 0 0; font-size:11px; line-height:1.35; color:#7a6bd6;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+body.dark #mpNodes .mp-node .mp-why{ color:#b8abff; }
+#mpNodes .mp-node.lod2 .mp-why, #mpNodes .mp-node.lod3 .mp-why{ display:none; }
+/* ===== web556：PDF 直接画到 canvas（iframe 阅读器只画出半页） ===== */
+#mpWrap .mp-pdf, .mpvwb .mp-pdf { display:block; width:100%; background:#e9e9ef; border-radius:10px; padding:8px 4px; box-sizing:border-box; }
+#mpWrap .mp-pdf .mp-pdfp, .mpvwb .mp-pdf .mp-pdfp { display:block; margin:6px auto; max-width:100%; height:auto;
+  background:#fff; box-shadow:0 1px 6px rgba(20,24,40,.18); border-radius:2px; }
+#mpWrap .mp-pdf .mp-pdfld, .mpvwb .mp-pdf .mp-pdfld { display:block; padding:22px 8px; text-align:center; color:#8a86a0; font-size:12px; font-style:normal; }
+#mpWrap .mp-pdf .mp-pdfn, .mpvwb .mp-pdf .mp-pdfn { padding:6px 4px 10px; text-align:center; color:#8a86a0; font-size:11px; }
+body.dark #mpWrap .mp-pdf, body.dark .mpvwb .mp-pdf { background:#111726; }
+
+/* 图片资料在画布上直接给缩略图，不再只有一行文件名 */
+#mpWrap .mp-node.file.imgnode { width:212px; padding-top:7px; }
+#mpWrap .mp-node.file .mp-fimg { display:block; width:100%; height:104px; object-fit:cover; border-radius:8px;
+  margin:0 0 6px; background:#f0eef7; }
+#mpWrap .mp-node.file .mp-fimg + .mp-fnm { display:block; font-size:12px; color:var(--sub); word-break:break-all;
+  -webkit-line-clamp:2; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
+
+#mpWrap .mp-pdf .mp-pdfmore, .mpvwb .mp-pdf .mp-pdfmore { display:block; margin:10px auto 6px; padding:7px 14px;
+  border:1px solid #7f7fa0; border-radius:999px; background:#fff; color:#4a4a6a; font-size:12px; cursor:pointer; }
+#mpWrap .mp-pdf .mp-pdfmore:hover, .mpvwb .mp-pdf .mp-pdfmore:hover { border-color:var(--primary,#6d5efc); color:var(--primary,#6d5efc); }
+body.dark #mpWrap .mp-pdf .mp-pdfmore, body.dark .mpvwb .mp-pdf .mp-pdfmore { background:#1b2231; border-color:#3a4459; color:#cfd6e6; }
+
+/* ===== web562：四类节点各用一种色 + 一种线型，别再一个模子 =====
+   中心题=蓝实线 / 相似题=青实线 / 考点=紫点线 / 变式题=橙长虚线 / 资料=琥珀点划线 */
+#mpNodes .mp-node { box-shadow: inset 4px 0 0 var(--mpc, #c3bfd6); }
+#mpNodes .mp-node.center  { --mpc: #2f6df6; }
+#mpNodes .mp-node.sim     { --mpc: #12a08e; }
+#mpNodes .mp-node.tag     { --mpc: #8b6cf0; }
+#mpNodes .mp-node.variant { --mpc: #ef8a3c; }
+#mpNodes .mp-node.file    { --mpc: #c8942a; }
+#mpNodes .mp-node.idea    { --mpc: #e0578f; }
+
+#mpNodes .mp-node > .mp-k { color: var(--mpc); font-weight: 700; }
+#mpNodes .mp-node.center > .mp-k { letter-spacing: .02em; }
+#mpNodes .mp-node.center { box-shadow: inset 4px 0 0 var(--mpc), 0 2px 10px rgba(47,109,246,.16); }
+#mpNodes .mp-node.variant { border-style: dashed; }
+#mpNodes .mp-node.file  { border-style: dotted; }
+
+/* 徽标跟着类型走 */
+#mpNodes .mp-node.sim .mp-pill { background: rgba(18,160,142,.14); color: #0d8577; border-color: rgba(18,160,142,.35); }
+#mpNodes .mp-node.variant .mp-pill { background: rgba(239,138,60,.16); color: #b45f16; border-color: rgba(239,138,60,.4); }
+#mpNodes .mp-node.file .mp-pill { background: rgba(200,148,42,.16); color: #8a6100; border-color: rgba(200,148,42,.4); }
+
+/* 连线：按类型区分线型 */
+#mpEdgeG path.mp-e.sim { stroke: #12a08e; stroke-dasharray: none; }
+#mpEdgeG path.mp-e.tag { stroke: #8b6cf0; stroke-dasharray: 3 6; }
+#mpEdgeG path.mp-e.variant { stroke: #ef8a3c; stroke-dasharray: 10 6; }
+#mpEdgeG path.mp-e.manual { stroke: #c8942a; stroke-dasharray: 1 5; }
+#mpEdgeG path.mp-e.note { stroke: #e0578f; stroke-dasharray: 2 4; }
+#mpGlowG path.gh.sim { stroke: #12a08e; }
+#mpGlowG path.gh.tag { stroke: #8b6cf0; }
+#mpGlowG path.gh.variant { stroke: #ef8a3c; }
+#mpGlowG path.gh.manual { stroke: #c8942a; }
+
+/* 暗色 */
+body.dark #mpNodes .mp-node.center  { --mpc: #7ea2ff; }
+body.dark #mpNodes .mp-node.sim     { --mpc: #45cbb8; }
+body.dark #mpNodes .mp-node.tag     { --mpc: #b3a0ff; }
+body.dark #mpNodes .mp-node.variant { --mpc: #ffa763; }
+body.dark #mpNodes .mp-node.file    { --mpc: #e0b54e; }
+body.dark #mpNodes .mp-node.sim .mp-pill { background: rgba(69,203,184,.18); color: #7fe3d3; border-color: rgba(69,203,184,.4); }
+body.dark #mpNodes .mp-node.variant .mp-pill { background: rgba(255,167,99,.18); color: #ffc08a; border-color: rgba(255,167,99,.42); }
+body.dark #mpNodes .mp-node.file .mp-pill { background: rgba(224,181,78,.18); color: #f0cf86; border-color: rgba(224,181,78,.42); }
+body.dark #mpEdgeG path.mp-e.sim { stroke: #45cbb8; }
+body.dark #mpEdgeG path.mp-e.tag { stroke: #b3a0ff; }
+body.dark #mpEdgeG path.mp-e.variant { stroke: #ffa763; }
+body.dark #mpEdgeG path.mp-e.manual { stroke: #e0b54e; }
+
+/* web563：色要看得见 —— 整张卡描边 + 头部标签做成彩色胶囊 */
+#mpNodes .mp-node { border: 1.5px solid var(--mpc, #c3bfd6);
+  box-shadow: 0 3px 14px rgba(31,35,51,.10), inset 4px 0 0 var(--mpc, #c3bfd6); }
+#mpNodes .mp-node.center { box-shadow: 0 3px 16px rgba(47,109,246,.18), inset 4px 0 0 var(--mpc); }
+#mpNodes .mp-node > .mp-k { display: inline-block; padding: 1px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--mpc, #8b6cf0) 14%, transparent); color: var(--mpc, #6f6a8a); }
+#mpNodes .mp-node.tag { border-radius: 999px; padding: 6px 14px 6px 16px; }
+#mpNodes .mp-node.tag > .mp-k { display: none; }
+#mpNodes .mp-node.file.imgnode { border-style: solid; }
+#mpNodes .mp-node.variant { border-style: dashed; background-image: linear-gradient(180deg, rgba(239,138,60,.05), transparent 60%); }
+#mpNodes .mp-node.file { border-style: dotted; }
+#mpNodes .mp-node.sel { outline: 2px solid var(--mpc, #7c5cff); outline-offset: 2px; }
+body.dark #mpNodes .mp-node > .mp-k { background: color-mix(in srgb, var(--mpc, #b3a0ff) 22%, transparent); }
+
+/* web564：win95 皮肤也要能一眼分四类（那边把圆角/阴影全 !important 抹平了） */
+html[data-style="win95"] #mpStage .mp-node { box-shadow: inset 5px 0 0 var(--mpc, #808080) !important; }
+html[data-style="win95"] #mpStage .mp-node > .mp-k { color: var(--mpc, #000) !important; background: transparent !important; font-weight: 700 !important; }
+html[data-style="win95"] #mpStage .mp-node.sim .mp-pill { background: #0d7d70 !important; }
+html[data-style="win95"] #mpStage .mp-node.variant .mp-pill { background: #b45f16 !important; }
+html[data-style="win95"] #mpStage .mp-node.file .mp-pill { background: #8a6100 !important; }
+html[data-style="win95"] #mpStage .mp-node.center .mp-pill { background: #1f4fb8 !important; }
+html[data-style="win95"] #mpStage .mp-node.variant { border-style: dashed !important; }
+html[data-style="win95"] #mpStage .mp-node.file { border-style: dotted !important; }
+html[data-style="win95"] #mpStage .mp-node.tag { border-radius: 999px !important; }
+
+/* web565：卡片本身用类型色描边（2px），低缩放下也能分出四类 */
+#mpWrap #mpNodes .mp-node { border-width: 2px !important; border-color: var(--mpc, #c3bfd6) !important; }
+html[data-style="win95"] #mpStage .mp-node { border-width: 2px !important; border-color: var(--mpc, #808080) !important; }
+html[data-style="win95"] #mpStage .mp-node.tag { border-radius: 999px !important; padding: 5px 13px !important; }
+#mpWrap #mpNodes .mp-node.tag { border-radius: 999px !important; padding: 5px 13px !important; }
+#mpWrap #mpNodes .mp-node.variant { border-style: dashed !important; }
+#mpWrap #mpNodes .mp-node.file { border-style: dotted !important; }
+
+/* web566：颜色定稿（要压过 win95 的黑色描边，也要压在 teal 画布上看得见）
+   中心题=深蓝 3px / 相似题=绿 / 考点=紫圆胶囊 / 变式题=橙长虚线 / 资料=棕点线 */
+#mpWrap #mpNodes .mp-node.center  { --mpc: #1d4ed8; border-width: 3px !important; }
+#mpWrap #mpNodes .mp-node.sim     { --mpc: #16a34a; }
+#mpWrap #mpNodes .mp-node.tag     { --mpc: #8b5cf6; }
+#mpWrap #mpNodes .mp-node.variant { --mpc: #f97316; }
+#mpWrap #mpNodes .mp-node.file    { --mpc: #a16207; }
+#mpWrap #mpNodes .mp-node.idea    { --mpc: #db2777; }
+
+#mpEdgeG path.mp-e.sim { stroke: #16a34a; }
+#mpEdgeG path.mp-e.tag { stroke: #8b5cf6; stroke-dasharray: 3 6; }
+#mpEdgeG path.mp-e.variant { stroke: #f97316; stroke-dasharray: 10 6; }
+#mpEdgeG path.mp-e.manual { stroke: #a16207; stroke-dasharray: 1 5; }
+#mpEdgeG path.mp-e.note { stroke: #db2777; stroke-dasharray: 2 4; }
+
+html[data-style="win95"] #mpStage .mp-node.sim     { --mpc: #16a34a; }
+html[data-style="win95"] #mpStage .mp-node.center  { --mpc: #1d4ed8; }
+html[data-style="win95"] #mpStage .mp-node.tag     { --mpc: #8b5cf6; }
+html[data-style="win95"] #mpStage .mp-node.variant { --mpc: #f97316; }
+html[data-style="win95"] #mpStage .mp-node.file    { --mpc: #a16207; }
+
+/* 头部标签胶囊：低缩放下也一眼看出类型 */
+#mpWrap #mpNodes .mp-node > .mp-k { background: var(--mpc, #8b6cf0) !important; color: #fff !important; font-weight: 600; }
+html[data-style="win95"] #mpStage .mp-node > .mp-k { background: var(--mpc, #000080) !important; color: #fff !important; }
+#mpWrap #mpNodes .mp-node.tag > .mp-k { display: none !important; }
+
+/* web568：抽屉里的「✎ 改这道题」面板（复用站里的 openQEditor） */
+#mpSide .mp-sdrow2{ display:flex; gap:8px; flex-wrap:wrap; }
+#mpSide .mp-sdrow2 .mp-sdbtn{ flex:1 1 40%; }
+#mpSide #mpSdEditHost{ margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+#mpSide #mpSdEditHost:empty{ display:none; }
+#mpSide #mpSdEditHost .fixbox{ border:0; box-shadow:none; background:transparent; padding:0; }
+
+/* web594: 搜索结果面板——底边跟着窗口走，四个分组尽量一屏看全；分组标题吸顶 */
+#mpWrap #mpFindPop{ max-height:min(62vh, 440px); overscroll-behavior:contain; }
+#mpWrap #mpFindPop .fgrp{ position:sticky; top:0; z-index:1; background:var(--card,#fff); backdrop-filter:blur(2px); }
+body.dark #mpWrap #mpFindPop .fgrp{ background:#141a26; }
+html[data-style="win95"] #mpWrap #mpFindPop .fgrp{ background:var(--w95-face,#c0c0c0); }
+/* web594b: 搜索结果要压在所有浮动小窗上面（资料柜、考点面板都可能盖住它） */
+#mpWrap #mpFindPop.show{ z-index:30140 !important; }
+/* web601: 「同考点」胶囊（标签+选项对上、题干不像的那一类） */
+#mpWrap .mp-pill.t{ background:rgba(139,92,246,.14); color:#6d28d9; border:1px solid rgba(139,92,246,.45); }
+body.dark #mpWrap .mp-pill.t{ background:rgba(139,92,246,.22); color:#c4b5fd; border-color:rgba(139,92,246,.55); }
+
+/* ===== web805 补：考点面板比窗口宽时别溢出左边（窄窗口 / 手机） ===== */
+#mpKp{max-width:calc(100% - 10px);box-sizing:border-box}
+@media (max-width:760px){ #mpKp{left:0!important;right:0!important;width:auto!important} }
