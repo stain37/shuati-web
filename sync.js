@@ -22,10 +22,11 @@ const SYNC_DEF = {
   provider: 'github', owner: '', repo: '', branch: 'main', path: 'sync/data.json', token: '',
   auto: true, autoMin: 2, device: '',
   scope: { ans: true, note: true, qtn: true, paper: true, var: true, srs: true, banks: true, cat: true, ai: true, kb: true, tag: true, star: true, board: false, lec: true, cards: true, lecnotes: true, kp: true, kptree: true },
-  lastPull: 0, lastPush: 0, lastAt: 0, lastErr: '', lastSha: '', lastBytes: 0, blocked: null
+  lastPull: 0, lastPush: 0, lastAt: 0, lastErr: '', lastSha: '', lastBytes: 0, blocked: null,
+  partSha: {}, partHash: {}, coreHash: ''
 };
 let SYC = readLS(SYNC_LS, null) || {};
-Object.keys(SYNC_DEF).forEach(k => { if (SYC[k] == null) SYC[k] = SYNC_DEF[k]; });
+Object.keys(SYNC_DEF).forEach(k => { if (SYC[k] == null) SYC[k] = (SYNC_DEF[k] && typeof SYNC_DEF[k] === 'object') ? JSON.parse(JSON.stringify(SYNC_DEF[k])) : SYNC_DEF[k]; });
 SYC.scope = Object.assign({}, SYNC_DEF.scope, SYC.scope || {});
 function syncSave() { writeLS(SYNC_LS, SYC); }
 function syncReady() { return !!(SYC.owner && SYC.repo && SYC.token); }
@@ -165,7 +166,7 @@ function syncState(text, cls) {
 function syncHdrs(accept) { return syncP().hdrs(accept); }
 const syncApi = p => syncP().api(p);
 const syncRepoUrl = p => syncApi('/repos/' + encodeURIComponent(SYC.owner) + '/' + encodeURIComponent(SYC.repo) + p);
-function syncPathEnc() { return String(SYC.path || 'sync/data.json').split('/').map(encodeURIComponent).join('/'); }
+function syncPathEnc(p) { return String(p || SYC.path || 'sync/data.json').split('/').map(encodeURIComponent).join('/'); }
 async function syncReq(method, url, body, accept) {
   let res;
   const hdrs = syncHdrs(accept);
@@ -214,36 +215,100 @@ async function syncWhoAmI() {
 function syncSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 /* 云端数据文件：先拿 sha（顺便判断有没有）。GitHub 偶尔在刚提交完时返回 409，等一下重试一次；
    码云对「文件不存在」不给 404，而是返回一个空数组 []，所以这里统一归一化成 null */
-async function syncCloudMeta(retry) {
+/* ---------- 分区：主文件只放小数据，大块各自一个文件 ----------
+   以前整份 data.json 一次 4.5 MB（10 MB JSON 压出来），每次同步要读 4.5 + 写 4.5 + 回读 4.5，
+   一分多钟。现在拆开：主文件只剩作答记录 / 标签进度等小字段（压缩后 ≤0.5 MB），
+   解析笔记按题号哈希分 10 桶，瘦题库（tagBanks）、分类方案、知识点笔记各自一份文件；
+   本机没改的分区、云端没变的分区都不再传输。 */
+const SYNC_NOTES_BUCKETS = 10;
+function syncHashNum(s) {
+  let h = 5381 | 0;
+  for (let i = 0; i < s.length; i++) h = (((h << 5) + h) ^ s.charCodeAt(i)) | 0;
+  return h;
+}
+function syncHashStr(s) { return (syncHashNum(s) >>> 0).toString(36) + ':' + s.length; }
+function syncPartPath(pid) {
+  const p = String(SYC.path || 'sync/data.json');
+  const i = p.lastIndexOf('/');
+  const dir = i >= 0 ? p.slice(0, i + 1) : '';
+  const base = i >= 0 ? p.slice(i + 1) : p;
+  return dir + base.replace(/\.json$/i, '') + '.p.' + pid + '.json';
+}
+/* 把 payload 的 data 拆成「主文件里的 core」+「若干分区」 */
+/* 把分区文件里的 data 并进主文件的 data：
+   同一个键可能是「多个分区的合集」（notes 被拆成 10 桶，每桶各带一份 notes 对象），
+   直接 Object.assign 会互相覆盖、只剩最后一桶 —— 所以对象要逐键并、数组直接换。 */
+function syncMergePartInto(dst, src) {
+  if (!src || typeof src !== 'object') return;
+  Object.keys(src).forEach(function (k) {
+    const v = src[k];
+    const a = dst[k];
+    if (v && typeof v === 'object' && !Array.isArray(v) && a && typeof a === 'object' && !Array.isArray(a)) {
+      dst[k] = Object.assign({}, a, v);
+    } else {
+      dst[k] = v;
+    }
+  });
+}
+function syncSplitData(d) {
+  const core = {}, parts = {};
+  d = d || {};
+  Object.keys(d).forEach(k => {
+    if (k === 'notes' || k === 'tagBanks' || k === 'schemes' || k === 'catmap' || k === 'cats' || k === 'lecNotes' || k === 'kb' || k === 'banks' || k === 'boards') return;
+    core[k] = d[k];
+  });
+  if (d.notes && typeof d.notes === 'object' && !Array.isArray(d.notes)) {
+    const nb = {};
+    Object.keys(d.notes).forEach(k => {
+      const i = Math.abs(syncHashNum(k)) % SYNC_NOTES_BUCKETS;
+      (nb[i] || (nb[i] = {}))[k] = d.notes[k];
+    });
+    Object.keys(nb).forEach(i => { parts['notes' + i] = { notes: nb[i] }; });
+  }
+  if (d.tagBanks !== undefined) parts.tagBanks = { tagBanks: d.tagBanks };
+  const cp = {};
+  ['schemes', 'catmap', 'cats'].forEach(k => { if (d[k] !== undefined) cp[k] = d[k]; });
+  if (Object.keys(cp).length) parts.cat = cp;
+  if (d.lecNotes !== undefined) parts.lec = { lecNotes: d.lecNotes };
+  if (d.kb !== undefined) parts.kb = { kb: d.kb };
+  if (d.banks !== undefined) parts.banks = { banks: d.banks };
+  if (d.boards !== undefined) parts.boards = { boards: d.boards };
+  return { core: core, parts: parts };
+}
+function syncRespSha(txt) {
+  try { const j = JSON.parse(txt); return (j && j.content && j.content.sha) || ''; } catch (e) { return ''; }
+}
+async function syncCloudMetaAt(path, retry) {
   try {
-    const txt = await syncReq('GET', syncRepoUrl('/contents/' + syncPathEnc() + '?ref=' + encodeURIComponent(SYC.branch)));
+    const txt = await syncReq('GET', syncRepoUrl('/contents/' + syncPathEnc(path) + '?ref=' + encodeURIComponent(SYC.branch)));
     const j = JSON.parse(txt);
     if (!j || Array.isArray(j) || !j.sha) return null;
     return j;
   } catch (e) {
-    if (e.status === 409 && !retry) { await syncSleep(1200); return syncCloudMeta(1); }
+    if (e.status === 409 && !retry) { await syncSleep(1200); return syncCloudMetaAt(path, 1); }
     throw e;
   }
 }
-/* 写云端：码云新建文件必须用 POST、改文件用 PUT（不带 sha 的 PUT 会 400「sha is missing」）；
-   409（并发 / 服务端还没同步完）、422 或 400（文件已存在却没带 sha）时，重拿 sha 再试一次 */
-async function syncCloudPut(body) {
-  const url = syncRepoUrl('/contents/' + syncPathEnc());
+function syncCloudMeta(retry) { return syncCloudMetaAt(SYC.path || 'sync/data.json', retry); }
+/* 写云端：码云新建必须 POST、改文件用 PUT；409/422/400（已存在却没带 sha）时重拿 sha 再试一次 */
+async function syncCloudPutAt(path, body) {
+  const url = syncRepoUrl('/contents/' + syncPathEnc(path));
   const way = () => (SYC.provider === 'gitee' && !body.sha) ? 'POST' : 'PUT';
   try { return await syncReq(way(), url, body); }
   catch (e) {
     if (e.status !== 409 && e.status !== 422 && e.status !== 400) throw e;
     await syncSleep(1200);
     let sha = null;
-    try { sha = ((await syncCloudMeta()) || {}).sha; } catch (e2) {}
+    try { sha = ((await syncCloudMetaAt(path)) || {}).sha; } catch (e2) {}
     if (sha && sha !== body.sha) { body.sha = sha; return await syncReq(way(), url, body); }
     throw e;
   }
 }
+function syncCloudPut(body) { return syncCloudPutAt(SYC.path || 'sync/data.json', body); }
 async function syncCloudRead(meta) {
   if (meta && meta.content && meta.encoding === 'base64') return syncB64Decode(meta.content);
-  if (SYC.provider === 'gitee') {            /* 码云：超过 1 MB 的文件直接走 raw 接口 */
-    return await syncReq('GET', syncRepoUrl('/raw/' + syncPathEnc() + '?ref=' + encodeURIComponent(SYC.branch)));
+  if (SYC.provider === 'gitee') {
+    return await syncReq('GET', syncRepoUrl('/raw/' + syncPathEnc(meta && meta.path) + '?ref=' + encodeURIComponent(SYC.branch)));
   }
   const txt = await syncReq('GET', syncRepoUrl('/git/blobs/' + meta.sha), null, 'application/vnd.github.raw');
   return txt;
@@ -717,11 +782,11 @@ function syncSafeRender() {
 }
 /* 上传后回读一次做确认：有些服务商对「写」的响应不带跨域头，浏览器读不到回包，
    fetch 会直接抛错，但文件其实已经写进去了 —— 回读（GET 是能读的）来判定真伪 */
-async function syncWrittenOk(text) {
+async function syncWrittenOk(text, path) {
   try {
-    const meta = await syncCloudMeta();
+    const meta = path ? await syncCloudMetaAt(path) : await syncCloudMeta();
     if (!meta) return false;
-    const got = await syncCloudRead(meta);
+    const got = await syncCloudRead(path ? { sha: meta.sha, path: path } : meta);
     if (String(got).trim() === String(text).trim()) return true;
     try {
       const a = await syncParseCloud(got), b = await syncParseCloud(text);
@@ -729,23 +794,71 @@ async function syncWrittenOk(text) {
     } catch (e2) { return false; }
   } catch (e) { return false; }
 }
-async function syncPush(silent) {
+async function syncPush(silent, force) {
   if (!syncReady()) throw new Error('还没配置仓库和 token');
-  const plain = JSON.stringify(await syncPayload());
-  const text = await syncPack(plain);
-  const bytes = syncBytes(text);
-  if (bytes > 25 * 1024 * 1024) throw new Error('数据太大（' + (bytes / 1048576).toFixed(1) + ' MB）：先别勾「自己导入的资料库」和「自建题库」，或者把它们做成 知识库.js');
-  let sha = null;
-  try { sha = ((await syncCloudMeta()) || {}).sha; } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
+  const payload = await syncPayload();
+  const split = syncSplitData(payload.data || {});
+  const mainPath = SYC.path || 'sync/data.json';
+  let meta = null;
+  try { meta = await syncCloudMeta(); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
+  const cloudParts = (meta && meta.parts && typeof meta.parts === 'object') ? Object.assign({}, meta.parts) : {};
+  const shaMap = Object.assign({}, SYC.partSha || {});
+  const hashMap = Object.assign({}, SYC.partHash || {});
+
+  /* —— 1) 分区：只传变了的 —— */
+  const partsMeta = {};
+  let partBytes = 0, partChanged = false;
+  const pids = Object.keys(split.parts);
+  for (let i0 = 0; i0 < pids.length; i0++) {
+    const pid = pids[i0];
+    const pObj = { app: 'shuati-sync', v: 2, part: pid, data: split.parts[pid] };
+    const ptext = await syncPack(JSON.stringify(pObj));
+    const ph = syncHashStr(ptext);
+    const pbytes = syncBytes(ptext);
+    const curSha = shaMap[pid] || (cloudParts[pid] && cloudParts[pid].sha) || '';
+    if (!force && curSha && hashMap[pid] === ph) { partsMeta[pid] = { sha: curSha, bytes: pbytes }; continue; }
+    const body = {
+      message: 'sync part ' + pid + ' ' + new Date().toLocaleString('zh-CN') + ' ← ' + (SYC.device || syncDevice()),
+      content: syncB64Encode(ptext), branch: SYC.branch
+    };
+    if (curSha) body.sha = curSha;
+    const rt = await syncCloudPutAt(syncPartPath(pid), body);
+    let nsha = syncRespSha(rt);
+    if (!nsha) { try { nsha = ((await syncCloudMetaAt(syncPartPath(pid))) || {}).sha || ''; } catch (e2) {} }
+    if (!nsha) throw new Error('分区 ' + pid + ' 上传后拿不到 sha');
+    shaMap[pid] = nsha; hashMap[pid] = ph;
+    partsMeta[pid] = { sha: nsha, bytes: pbytes };
+    partBytes += pbytes; partChanged = true;
+  }
+  SYC.partSha = shaMap; SYC.partHash = hashMap;
+
+  /* —— 2) 主文件：小数据 + 分区表 —— */
+  const core = {
+    app: 'shuati-sync', v: 2, updatedAt: payload.updatedAt, device: payload.device, scope: payload.scope,
+    data: split.core, tomb: payload.tomb || {}, parts: partsMeta
+  };
+  if (payload.kbDrop !== undefined) core.kbDrop = payload.kbDrop;
+  if (payload.banksDrop !== undefined) core.banksDrop = payload.banksDrop;
+  if (payload.catsDrop !== undefined) core.catsDrop = payload.catsDrop;
+  const ctext = await syncPack(JSON.stringify(core));
+  const cbytes = syncBytes(ctext);
+  const ch = syncHashStr(JSON.stringify(Object.assign({}, core, { updatedAt: 0 })));
+  const cloudSame = !!(meta && meta.sha && SYC.lastSha && meta.sha === SYC.lastSha);
+  if (!force && !partChanged && cloudSame && SYC.coreHash === ch) {
+    SYC.lastPush = Date.now(); SYC.lastErr = ''; syncSave();
+    if (!silent) syncLog('没有变化，不用传（' + syncDevice() + '）');
+    return { bytes: 0, skipped: true, sha: SYC.lastSha };
+  }
+  if (cbytes + partBytes > 25 * 1024 * 1024) throw new Error('数据太大（' + ((cbytes + partBytes) / 1048576).toFixed(1) + ' MB）：先别勾「自己导入的资料库」和「自建题库」，或者把它们做成 知识库.js');
   const body = {
     message: 'sync ' + new Date().toLocaleString('zh-CN') + ' ← ' + (SYC.device || syncDevice()),
-    content: syncB64Encode(text), branch: SYC.branch
+    content: syncB64Encode(ctext), branch: SYC.branch
   };
-  if (sha) body.sha = sha;
-  try {
-    await syncCloudPut(body);
-  } catch (e) {
-    if (await syncWrittenOk(text)) { syncLog('（服务商没回执，但回读确认已经写进去了，按成功算）'); }
+  if (meta && meta.sha) body.sha = meta.sha;
+  let rtm = '';
+  try { rtm = await syncCloudPutAt(mainPath, body); }
+  catch (e) {
+    if (await syncWrittenOk(ctext, mainPath)) { syncLog('（服务商没回执，但回读确认已经写进去了，按成功算）'); }
     else {
       /* 写不进去最常见的原因就是 token / 权限，用一次 GET 把真正的原因问出来 */
       try { await syncWhoAmI(); } catch (e2) { throw e2; }
@@ -754,25 +867,14 @@ async function syncPush(silent) {
       throw e;
     }
   }
-  /* 回读校验：云端那份必须能完整 parse，否则下次同步会在“解析失败”上死循环。
-     校验不过就明确报错，让人先去缩小同步范围（别整份题库都塞进来）。 */
-  try {
-    const m2 = await syncCloudMeta();
-    if (m2) {
-      const t2 = await syncCloudRead(m2);
-      await syncParseCloud(t2);
-      if (t2.length !== text.length) syncLog('注意：云端回读长度与上传长度不同（压缩格式下属正常）');
-    }
-  } catch (eV) {
-    const e2 = new Error('上传后回读校验失败（云端那份不是完整 JSON）：' + (eV.message || eV)
-      + '。这份数据 ' + (bytes / 1048576).toFixed(1) + ' MB，建议在「同步范围」里先取消勾选「自建题库」「自己导入的资料库」，只同步进度和标签。');
-    e2.verify = 1;
-    throw e2;
-  }
-  SYC.lastPush = Date.now(); SYC.lastBytes = bytes; SYC.lastErr = '';
+  let nsha = syncRespSha(rtm);
+  if (!nsha) { try { nsha = ((await syncCloudMeta()) || {}).sha || ''; } catch (e3) {} }
+  SYC.lastSha = nsha || (meta && meta.sha) || SYC.lastSha || '';
+  SYC.coreHash = ch;
+  SYC.lastPush = Date.now(); SYC.lastBytes = cbytes + partBytes; SYC.lastErr = '';
   syncSave();
-  if (!silent) syncLog('已上传 ' + (bytes / 1024).toFixed(0) + ' KB（' + syncDevice() + '）');
-  return bytes;
+  if (!silent) syncLog('已上传 ' + (cbytes / 1024).toFixed(0) + ' KB' + (partBytes ? ' + 分区 ' + (partBytes / 1024).toFixed(0) + ' KB' : '') + '（' + syncDevice() + '）');
+  return { bytes: cbytes + partBytes, skipped: false, sha: SYC.lastSha };
 }
 /* 401 = 平台不认这个令牌了（过期 / 被撤销 / 粘错）。记下来，同步页会弹一张专门的说明卡。 */
 function syncNoteAuthErr(e) {
@@ -785,23 +887,46 @@ async function syncNow(silent) {
   if (SYNC_BUSY) { if (!silent) toast('正在同步，稍等'); return { ok: false }; }
   SYNC_BUSY = true; syncBusy(true, '正在同步…');
   try {
-    let cloud = null, meta = null;
+    let meta = null;
     try { meta = await syncCloudMeta(); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
-    if (meta) {
-      try { cloud = await syncParseCloud(await syncCloudRead(meta)); }
-      catch (eC) {
+    let merged = null;
+    const sameAsLast = !!(meta && meta.sha && SYC.lastSha && meta.sha === SYC.lastSha);
+    if (meta && !sameAsLast) {
+      let cloud = null;
+      try {
+        const mainObj = await syncParseCloud(await syncCloudRead(meta));
+        if (mainObj && mainObj.app === 'shuati-sync') {
+          cloud = mainObj;
+          const pm = (mainObj.parts && typeof mainObj.parts === 'object') ? mainObj.parts : {};
+          const seen = Object.assign({}, SYC.partSha || {});
+          cloud.data = Object.assign({}, mainObj.data || {});
+          const ppids = Object.keys(pm);
+          for (let i1 = 0; i1 < ppids.length; i1++) {
+            const pid = ppids[i1], info = pm[pid] || {};
+            if (!info.sha || seen[pid] === info.sha) continue;
+            try {
+              const ptxt = await syncCloudRead({ sha: info.sha, path: syncPartPath(pid) });
+              const po = await syncParseCloud(ptxt);
+              if (po && po.data && typeof po.data === 'object') syncMergePartInto(cloud.data, po.data);
+              if (!SYC.partHash || typeof SYC.partHash !== 'object') SYC.partHash = {};
+              if (ptxt) SYC.partHash[pid] = syncHashStr(ptxt);
+              seen[pid] = info.sha;
+            } catch (eP) { syncLog('分区 ' + pid + ' 读不到（' + (eP.message || eP) + '），这块这次先跳过', true); }
+          }
+          SYC.partSha = seen;
+        }
+      } catch (eC) {
         /* 云端那份 JSON 本身坏了（常见于文件太大、上一次上传被截断）：
            先别让整次同步失败，改成“只上传本机这份”，把坏文件覆盖掉。 */
         syncLog('云端数据解析失败（' + (eC.message || eC) + '）——这次改为用本机数据覆盖云端。', true);
         cloud = null;
-        meta = meta || null;
       }
+      if (cloud && cloud.data) merged = syncMergeCloud(cloud);
+      SYC.lastPull = Date.now();
     }
-    let merged = null;
-    if (cloud) merged = syncMergeCloud(cloud);
-    SYC.lastPull = Date.now();
-    const bytes = await syncPush(true);
-    SYC.lastAt = Date.now(); SYC.lastSha = (meta && meta.sha) || '';
+    const up = await syncPush(true);
+    const bytes = (up && up.bytes) || 0;
+    SYC.lastAt = Date.now();
     SYC.blocked = null;                       /* 能读能写说明通道已经好了 */
     SYC.authFail = null;
     syncSave();
@@ -812,9 +937,11 @@ async function syncNow(silent) {
       if (merged.notesAdded) bits.push('知识点笔记 ' + merged.notesAdded + ' 篇');
       if (bits.length) detail = '（补进 ' + bits.join(' · ') + '）';
     }
-    const tip = merged
-      ? '已同步：云端 ' + (merged.added ? '补进 ' + merged.added + ' 条' + detail + '，' : '没有新内容，') + '本机上传 ' + (bytes / 1024).toFixed(0) + ' KB'
-      : '云端还是空的，已把本机数据上传（' + (bytes / 1024).toFixed(0) + ' KB）';
+    const tip = (up && up.skipped)
+      ? '已同步：本机和云端都没有新改动'
+      : (meta
+        ? '已同步：' + (merged && merged.added ? '云端补进 ' + merged.added + ' 条' + detail + '，' : '云端没有新内容，') + '本机上传 ' + (bytes / 1024).toFixed(0) + ' KB'
+        : '云端还是空的，已把本机数据上传（' + (bytes / 1024).toFixed(0) + ' KB）');
     syncLog(tip + '　' + (merged ? '云端来自 ' + merged.device : ''));
     syncBusy(false); syncState('已同步 · ' + syncAgo(SYC.lastAt), 'ok');
     if (!silent) toast(tip, 4200);
@@ -853,8 +980,27 @@ async function syncPullOnly() {
   try {
     const meta = await syncCloudMeta();
     if (!meta) throw new Error('云端还没有数据');
-    const cloud = await syncParseCloud(await syncCloudRead(meta));
-    const r = syncMergeCloud(cloud);
+    const mainObj = await syncParseCloud(await syncCloudRead(meta));
+    const pm = (mainObj && mainObj.parts && typeof mainObj.parts === 'object') ? mainObj.parts : {};
+    mainObj.data = Object.assign({}, mainObj.data || {});
+    const seen = Object.assign({}, SYC.partSha || {});
+    const ppids = Object.keys(pm);
+    for (let i2 = 0; i2 < ppids.length; i2++) {
+      const pid = ppids[i2], info = pm[pid] || {};
+      if (!info.sha) continue;
+      if (seen[pid] === info.sha) continue;
+      try {
+        const ptxt = await syncCloudRead({ sha: info.sha, path: syncPartPath(pid) });
+        const po = await syncParseCloud(ptxt);
+        if (po && po.data && typeof po.data === 'object') syncMergePartInto(mainObj.data, po.data);
+        if (!SYC.partHash || typeof SYC.partHash !== 'object') SYC.partHash = {};
+        if (ptxt) SYC.partHash[pid] = syncHashStr(ptxt);
+        seen[pid] = info.sha;
+      } catch (eP) { syncLog('分区 ' + pid + ' 没读到：' + (eP.message || eP), true); }
+    }
+    SYC.partSha = seen;
+    SYC.lastSha = meta.sha || '';
+    const r = syncMergeCloud(mainObj);
     SYC.lastPull = Date.now(); SYC.lastErr = ''; syncSave();
     syncLog('已从云端合并：新进 ' + r.added + ' 条（云端来自 ' + r.device + '）');
     toast('已合并云端的 ' + r.added + ' 条新记录', 3600);
@@ -868,7 +1014,7 @@ async function syncPullOnly() {
 async function syncForcePush() {
   if (!syncReady()) return toast('先填仓库和 token');
   if (!confirm('把本机这份数据整个覆盖到云端？\n\n其它设备下次打开时会以云端为准（本机没有的记录会补上，本机多的记录不会丢）。')) return;
-  try { const b = await syncPush(false); toast('已上传 ' + (b / 1024).toFixed(0) + ' KB'); render(); }
+  try { const up = await syncPush(false, 1); toast('已上传 ' + (((up && up.bytes) || 0) / 1024).toFixed(0) + ' KB'); render(); }
   catch (e) { syncNoteAuthErr(e); syncSave(); syncLog('上传失败：' + (e.message || e), true); toast('上传失败：' + (e.message || e), 4600); }
 }
 async function syncTest() {
@@ -1318,7 +1464,7 @@ function syncApplyGuess(o) {
   if (o.token) SYC.token = String(o.token).trim();
   if (!SYC.branch) SYC.branch = syncP().branch;
   if (!SYC.path) SYC.path = 'sync/data.json';
-  SYC.lastErr = ''; SYC.lastSha = ''; SYC.lastAt = 0;
+  SYC.lastErr = ''; SYC.lastSha = ''; SYC.lastAt = 0; SYC.partSha = {}; SYC.partHash = {}; SYC.coreHash = '';
   syncSave();
   /* 不能整页重渲染：重渲染后按钮还在，但 on(...) 的事件绑定是对着旧节点做的，再点就没反应了 */
   syncFillForm();
@@ -1475,7 +1621,7 @@ function syncBind() {
     if (!confirm('断开云同步？\n\n会清掉这台设备上保存的 token（记录本身不动）。下次要用得重新填。')) return;
     try { localStorage.removeItem(SYNC_LS); } catch (e) {}
     SYC = readLS(SYNC_LS, null) || {};
-    Object.keys(SYNC_DEF).forEach(k => { if (SYC[k] == null) SYC[k] = SYNC_DEF[k]; });
+    Object.keys(SYNC_DEF).forEach(k => { if (SYC[k] == null) SYC[k] = (SYNC_DEF[k] && typeof SYNC_DEF[k] === 'object') ? JSON.parse(JSON.stringify(SYNC_DEF[k])) : SYNC_DEF[k]; });
     SYC.scope = Object.assign({}, SYNC_DEF.scope, SYC.scope || {});
     syncLog('已断开，token 已从这台设备清除');
     toast('已断开云同步');
@@ -1556,7 +1702,7 @@ function syncCfgFromLink() {
     SYC.branch = String(c.branch || syncP().branch).trim();
     SYC.path = String(c.path || SYC.path || 'sync/data.json');
     SYC.token = String(c.token).trim();
-    SYC.lastErr = ''; SYC.lastSha = ''; SYC.lastAt = 0;
+    SYC.lastErr = ''; SYC.lastSha = ''; SYC.lastAt = 0; SYC.partSha = {}; SYC.partHash = {}; SYC.coreHash = '';
     writeLS(SYNC_LS, SYC);
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
     toast('已按链接填好云同步配置，正在测试连接…', 4000);
