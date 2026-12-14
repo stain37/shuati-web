@@ -180,7 +180,13 @@ async function syncReq(method, url, body, accept) {
       : '检查网络后再点一次；实在连不上就先「导出全部数据」手动搬。';
     throw err;
   }
-  const txt = await res.text();
+  let txt;
+  try { txt = await res.text(); }
+  catch (e2) {
+    const err = new Error('网络中断：数据下载到一半断了');
+    err.hint = '网络不稳时再点一次就好；已经下载好的那几块不用重新下。';
+    throw err;
+  }
   if (!res.ok) {
     let msg = 'HTTP ' + res.status;
     try { const j = JSON.parse(txt); if (j.message) msg += '：' + j.message; else if (j.error) msg += '：' + j.error; } catch (e) {}
@@ -238,6 +244,13 @@ function syncPartPath(pid) {
 /* 把分区文件里的 data 并进主文件的 data：
    同一个键可能是「多个分区的合集」（notes 被拆成 10 桶，每桶各带一份 notes 对象），
    直接 Object.assign 会互相覆盖、只剩最后一桶 —— 所以对象要逐键并、数组直接换。 */
+function syncPartKey(x) {
+  if (!x || typeof x !== 'object') return String(x);
+  if (Array.isArray(x)) return JSON.stringify(x);
+  return String(x.id == null ? '' : x.id) + '|'
+    + (x.__bpart ? ((x.__bpart.i | 0) + '/' + (x.__bpart.n | 0)) : '')
+    + '|' + (Array.isArray(x.questions) ? x.questions.length : '');
+}
 function syncMergePartInto(dst, src) {
   if (!src || typeof src !== 'object') return;
   Object.keys(src).forEach(function (k) {
@@ -245,10 +258,44 @@ function syncMergePartInto(dst, src) {
     const a = dst[k];
     if (v && typeof v === 'object' && !Array.isArray(v) && a && typeof a === 'object' && !Array.isArray(a)) {
       dst[k] = Object.assign({}, a, v);
+    } else if (Array.isArray(v) && Array.isArray(a)) {
+      /* 数组（题库会被拆成多块）：按元素去重后拼起来，不能后一块盖掉前一块 */
+      const have = {};
+      const out = a.slice();
+      a.forEach(function (x) { have[syncPartKey(x)] = 1; });
+      v.forEach(function (x) { const kk = syncPartKey(x); if (have[kk]) return; have[kk] = 1; out.push(x); });
+      dst[k] = out;
     } else {
       dst[k] = v;
     }
   });
+}
+/* 题库也拆开：单本 5000+ 题的「巨型题库」原来全塞在 banks 一个分区里，压缩后 base64 5.5 MB，
+   手机上一下载就断。这里按题量装箱：小题库并成 ≤ 2×900 题一块，大题按 900 题切片并标 __bpart:{i,n}，
+   合并时再拼回一本完整题库（见 syncMergeCloud 的题库分支）。 */
+const SYNC_BANKS_PER_PART = 900;
+function syncSplitBanks(arr) {
+  const out = [];
+  let cur = [], curQ = 0;
+  const flush = function () { if (cur.length) { out.push({ banks: cur }); cur = []; curQ = 0; } };
+  (Array.isArray(arr) ? arr : []).forEach(function (b) {
+    if (!b || !b.id) return;
+    const qs = Array.isArray(b.questions) ? b.questions : [];
+    if (qs.length > SYNC_BANKS_PER_PART) {
+      flush();
+      const n = Math.ceil(qs.length / SYNC_BANKS_PER_PART);
+      for (let i = 0; i < n; i++) {
+        const sub = Object.assign({}, b, { questions: qs.slice(i * SYNC_BANKS_PER_PART, (i + 1) * SYNC_BANKS_PER_PART) });
+        sub.__bpart = { i: i, n: n };
+        out.push({ banks: [sub] });
+      }
+      return;
+    }
+    cur.push(b); curQ += qs.length;
+    if (curQ >= SYNC_BANKS_PER_PART * 2) flush();
+  });
+  flush();
+  return out;
 }
 function syncSplitData(d) {
   const core = {}, parts = {};
@@ -271,7 +318,10 @@ function syncSplitData(d) {
   if (Object.keys(cp).length) parts.cat = cp;
   if (d.lecNotes !== undefined) parts.lec = { lecNotes: d.lecNotes };
   if (d.kb !== undefined) parts.kb = { kb: d.kb };
-  if (d.banks !== undefined) parts.banks = { banks: d.banks };
+  if (d.banks !== undefined) {
+    const bp = syncSplitBanks(d.banks);
+    bp.forEach(function (pp, i) { parts['banks' + i] = pp; });
+  }
   if (d.boards !== undefined) parts.boards = { boards: d.boards };
   return { core: core, parts: parts };
 }
@@ -307,11 +357,21 @@ async function syncCloudPutAt(path, body) {
 function syncCloudPut(body) { return syncCloudPutAt(SYC.path || 'sync/data.json', body); }
 async function syncCloudRead(meta) {
   if (meta && meta.content && meta.encoding === 'base64') return syncB64Decode(meta.content);
-  if (SYC.provider === 'gitee') {
-    return await syncReq('GET', syncRepoUrl('/raw/' + syncPathEnc(meta && meta.path) + '?ref=' + encodeURIComponent(SYC.branch)));
+  let last = null;
+  for (let t0 = 0; t0 < 3; t0++) {
+    try {
+      if (SYC.provider === 'gitee') {
+        return await syncReq('GET', syncRepoUrl('/raw/' + syncPathEnc(meta && meta.path) + '?ref=' + encodeURIComponent(SYC.branch)));
+      }
+      return await syncReq('GET', syncRepoUrl('/git/blobs/' + meta.sha), null, 'application/vnd.github.raw');
+    } catch (e) {
+      last = e;
+      if (e && e.status) throw e;            /* HTTP 错（404/403…）重试也没用 */
+      if (t0 === 2) break;
+      await syncSleep(900 * (t0 + 1));       /* 网络类错误重试两次 */
+    }
   }
-  const txt = await syncReq('GET', syncRepoUrl('/git/blobs/' + meta.sha), null, 'application/vnd.github.raw');
-  return txt;
+  throw last;
 }
 
 /* ---------- 打包 / 合并 ---------- */
@@ -718,14 +778,60 @@ function syncMergeCloud(cloud) {
     if (Array.isArray(d.banks) || dch) {
       const kept = LOCAL.filter(b => !(b && mine[b.id] && !(b.at && b.at > mine[b.id])));
       if (kept.length !== LOCAL.length) LOCAL = kept;
-      (Array.isArray(d.banks) ? d.banks : []).forEach(b => {
-        if (!b || !b.id || mine[b.id]) return;                      /* 本机（或云端）删掉的，不补回来 */
-        if (LOCAL.some(x => x.id === b.id)) return;                 /* 同一本（id 相同） */
+      /* 云端题库可能被拆成多块（大题库按题切片，见 syncSplitBanks）：
+         先按 id 分组、按片序排好，再决定「补题 / 组装完整一本 / 还差块先摆着」 */
+      const bgrp = {}, bgk = [];
+      (Array.isArray(d.banks) ? d.banks : []).forEach(function (b) {
+        if (!b || !b.id) return;
+        if (!bgrp[b.id]) { bgrp[b.id] = []; bgk.push(b.id); }
+        bgrp[b.id].push(b);
+      });
+      bgk.forEach(function (bid) {
+        if (mine[bid]) return;                                      /* 本机（或云端）删掉的，不补回来 */
+        const chunks = bgrp[bid].slice().sort(function (x, y) {
+          return ((x.__bpart && x.__bpart.i) || 0) - ((y.__bpart && y.__bpart.i) || 0);
+        });
+        const first = chunks[0] || {};
+        const total = (first.__bpart && first.__bpart.n) || 1;
+        const got = chunks.length;
+        const exist = LOCAL.find(function (x) { return x && x.id === bid; });
+        if (exist) {
+          /* 同一本（id 相同）：把云端多出来的题补进来（分块上传/中断重试时两边的题会互补） */
+          if (!Array.isArray(exist.questions)) exist.questions = [];
+          const have = {};
+          exist.questions.forEach(function (q) { if (q && q.id != null) have[q.id] = 1; });
+          let add = 0;
+          chunks.forEach(function (c) {
+            (c.questions || []).forEach(function (q) {
+              if (!q || q.id == null || have[q.id]) return;
+              have[q.id] = 1; exist.questions.push(q); add++;
+            });
+          });
+          if (add) added += add;
+          return;
+        }
+        if (got < total) {
+          /* 还没下全：先不建这本，免得建出半本题库（下次同步会把剩下的块补下来） */
+          syncLog('题库「' + (first.title || bid) + '」云端还差 ' + (total - got) + ' 块没下来，下次同步会接着补', true);
+          return;
+        }
+        const full = Object.assign({}, first);
+        delete full.__bpart;
+        if (total > 1) {
+          const qs = [], seenQ = {};
+          chunks.forEach(function (c) {
+            (c.questions || []).forEach(function (q) {
+              if (!q || q.id == null || seenQ[q.id]) return;
+              seenQ[q.id] = 1; qs.push(q);
+            });
+          });
+          full.questions = qs;
+        }
         /* 2026-11-08：两台设备各自导入同一份题库，id 不同但内容是同一本。
            以前只按 id 去重 → 每同步一次就多一本同名题库，标签还会挂在副本上。
            这里按「题库名 + 题量 + 首题题干」认作同一本，跳过。 */
-        if (LOCAL.some(x => x && syncBankSig(x) === syncBankSig(b))) { added += 0; return; }
-        LOCAL.push(b); added++;
+        if (LOCAL.some(x => x && syncBankSig(x) === syncBankSig(full))) { added += 0; return; }
+        LOCAL.push(full); added++;
       });
       writeLS(LS.banks, LOCAL); invalidateBanks();
     }
@@ -893,14 +999,17 @@ async function syncNow(silent) {
     const sameAsLast = !!(meta && meta.sha && SYC.lastSha && meta.sha === SYC.lastSha);
     if (meta && !sameAsLast) {
       let cloud = null;
+      const mainTxt = await syncCloudRead(meta);        /* 网络/HTTP 失败直接抛，别当成「云端坏了」去覆盖 */
       try {
-        const mainObj = await syncParseCloud(await syncCloudRead(meta));
+        const mainObj = await syncParseCloud(mainTxt);
         if (mainObj && mainObj.app === 'shuati-sync') {
           cloud = mainObj;
           const pm = (mainObj.parts && typeof mainObj.parts === 'object') ? mainObj.parts : {};
           const seen = Object.assign({}, SYC.partSha || {});
+          const seen0 = Object.assign({}, SYC.partSha || {});
           cloud.data = Object.assign({}, mainObj.data || {});
           const ppids = Object.keys(pm);
+          let failed = '';
           for (let i1 = 0; i1 < ppids.length; i1++) {
             const pid = ppids[i1], info = pm[pid] || {};
             if (!info.sha || seen[pid] === info.sha) continue;
@@ -911,11 +1020,27 @@ async function syncNow(silent) {
               if (!SYC.partHash || typeof SYC.partHash !== 'object') SYC.partHash = {};
               if (ptxt) SYC.partHash[pid] = syncHashStr(ptxt);
               seen[pid] = info.sha;
-            } catch (eP) { syncLog('分区 ' + pid + ' 读不到（' + (eP.message || eP) + '），这块这次先跳过', true); }
+            } catch (eP) {
+              syncLog('分区 ' + pid + ' 读不到（' + (eP.message || eP) + '）', true);
+              failed = eP.message || String(eP);
+              break;                                      /* 断一块就停：别拿不完整的云端数据去推 */
+            }
           }
           SYC.partSha = seen;
+          if (failed) {
+            /* 已下好的先合并进本机（幂等），然后中止、不推送。
+               partSha 恢复成这次开始前的样子：下次重试会把所有分区重新拉一遍 ——
+               被拆开的大题库必须“整份一起拼”，不能靠“上次下了一半、这次只下另一半”。 */
+            try { if (cloud && cloud.data) merged = syncMergeCloud(cloud); } catch (eM) {}
+            SYC.partSha = seen0;
+            SYC.lastPull = Date.now(); syncSave();
+            const errM = new Error('云端有几块没下完（' + failed + '），已下的先并进本机了，再点一次同步会接着下');
+            errM.__pullAbort = 1;
+            throw errM;
+          }
         }
       } catch (eC) {
+        if (eC && eC.__pullAbort) throw eC;
         /* 云端那份 JSON 本身坏了（常见于文件太大、上一次上传被截断）：
            先别让整次同步失败，改成“只上传本机这份”，把坏文件覆盖掉。 */
         syncLog('云端数据解析失败（' + (eC.message || eC) + '）——这次改为用本机数据覆盖云端。', true);
@@ -984,7 +1109,9 @@ async function syncPullOnly() {
     const pm = (mainObj && mainObj.parts && typeof mainObj.parts === 'object') ? mainObj.parts : {};
     mainObj.data = Object.assign({}, mainObj.data || {});
     const seen = Object.assign({}, SYC.partSha || {});
+    const seenP0 = Object.assign({}, SYC.partSha || {});
     const ppids = Object.keys(pm);
+    let failedP = '';
     for (let i2 = 0; i2 < ppids.length; i2++) {
       const pid = ppids[i2], info = pm[pid] || {};
       if (!info.sha) continue;
@@ -996,11 +1123,16 @@ async function syncPullOnly() {
         if (!SYC.partHash || typeof SYC.partHash !== 'object') SYC.partHash = {};
         if (ptxt) SYC.partHash[pid] = syncHashStr(ptxt);
         seen[pid] = info.sha;
-      } catch (eP) { syncLog('分区 ' + pid + ' 没读到：' + (eP.message || eP), true); }
+      } catch (eP) { failedP = eP.message || String(eP); syncLog('分区 ' + pid + ' 没读到：' + failedP, true); break; }
+    }
+    const r = syncMergeCloud(mainObj);          /* 下到的先合并（幂等） */
+    if (failedP) {
+      SYC.partSha = seenP0;
+      SYC.lastPull = Date.now(); syncSave();
+      throw new Error('云端有几块没下全（' + failedP + '），已下的先合并了，再点一次下载会接着下');
     }
     SYC.partSha = seen;
     SYC.lastSha = meta.sha || '';
-    const r = syncMergeCloud(mainObj);
     SYC.lastPull = Date.now(); SYC.lastErr = ''; syncSave();
     syncLog('已从云端合并：新进 ' + r.added + ' 条（云端来自 ' + r.device + '）');
     toast('已合并云端的 ' + r.added + ' 条新记录', 3600);
@@ -1761,5 +1893,6 @@ window.SYNC = {
   cfg: SYC, payload: syncPayload, fp: syncFp, device: syncDevice, render: renderSync,
   /* 诊断用：标签合并是按 bankId#qid 合，两台设备各自导入同一题库时 id 不同，
      这里把它俩的映射与合并单独暴露出来，方便在控制台里对着一份云端数据复现「为什么没合上」 */
-  tagMap: syncTagBankMap, mergeCloud: syncMergeCloud
+  tagMap: syncTagBankMap, mergeCloud: syncMergeCloud,
+  /* 调试/自测用 */ split: syncSplitData, splitBanks: syncSplitBanks, mergeParts: syncMergePartInto, pushRaw: syncPush, parse: syncParseCloud, readRaw: syncCloudRead
 };
