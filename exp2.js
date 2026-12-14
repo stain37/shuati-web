@@ -124,8 +124,8 @@
       '<div class="exp-row"><span class="exp-lab">状态</span><span class="exp-chips" id="expState">' +
       chipsHtml('', [{ v: '', label: '全部' }, { v: 'undone', label: '未做' }, { v: 'done', label: '已做' }, { v: 'wrong', label: '错的' }]) + '</span></div>' +
       '<div class="exp-row"><span class="exp-lab">知识点</span><span class="exp-know">' +
-      '<input class="exp-kq" placeholder="输入知识点，AI 模糊匹配（可多选）">' +
-      '<label class="exp-ai"><input type="checkbox" checked class="exp-aick"> AI 模糊</label>' +
+      '<input class="exp-kq" placeholder="输入知识点（可勾相似度模糊，可多选）">' +
+      '<label class="exp-ai"><input type="checkbox" checked class="exp-aick"> 相似度</label>' +
       '<span class="exp-ksug"></span><span class="exp-kchips"></span></span></div>' +
       '<div class="exp-row"><input class="exp-sq" placeholder="题干 / 选项 / 解析里含有…">' +
       '<select class="exp-sort"><option value="def">默认顺序</option><option value="rate">错误率从高到低</option>' +

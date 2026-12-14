@@ -105,7 +105,7 @@
       + '<button type="button" class="qs-ico qs-ico-sm" id="qsSyncTags" title="把新打的考点标签一键同步进当前方案（考点方案用）">↻</button>'
       + '<button type="button" class="qs-ico qs-ico-sm" id="qsSchemeMore" title="重命名 / 删除 / 设为默认方案">⋯</button></div>'
       + '<div class="qs-search"><label class="qs-find"><i>⌕</i><input id="qsQ" type="text" placeholder="搜题库 / 文件夹…" autocomplete="off" enterkeyhint="search"></label>'
-      + '<button type="button" class="qs-ai" id="qsAi" title="AI 模糊：记不清名字也能找到"><span>✨</span></button></div>'
+      + '<button type="button" class="qs-ai" id="qsAi" title="相似度搜索：按字面相似度匹配（不扩展词、不调用 AI）"><span>✨</span></button></div>'
       + '<div class="qs-opts">'
       + '<label title="搜哪一类">搜 '
       + '<select id="qsScope" class="qs-sel">'
@@ -225,8 +225,8 @@
 
   /* ---------- 匹配（本地 + AI 扩展词） ---------- */
   function aiTerms(q) {
-    if (!S.ai || !q) return [];
-    try { return (typeof window.qaiTerms === 'function') ? (window.qaiTerms(q) || []) : []; } catch (e) { return []; }
+    /* 相似度搜索不用扩展词：词条一律为空，打分交给 QSIM */
+    return [];
   }
   /* ---- AI 纠错 + 扩词（一次请求，带权重，结果缓存） ---- */
   var AIQ = { q: '', fixed: '', fixes: [], terms: [], wmap: {}, at: 0 };
@@ -265,31 +265,7 @@
     aiqSave(q, { intent: AIQ.intent, fixed: AIQ.fixed, fixes: AIQ.fixes, terms: AIQ.terms, wmap: AIQ.wmap, at: AIQ.at });
   }
   function aiFix(q) {
-    if (!S.ai || q.length < 2) return;
-    var c = aiqCache()[q];
-    if (c) { aiqApply(q, { intent: c.intent || '', fixed: c.fixed, fixes: c.fixes, terms: c.terms.map(function (t) { return { t: t, w: (c.wmap || {})[t] || 0.8 }; }) }); return; }
-    clearTimeout(tmrQ);
-    tmrQ = setTimeout(function () {
-      if (MT.q !== q) return;
-      if (typeof aiChat !== 'function') return;
-      try { if (qAbort && qAbort.abort) qAbort.abort(); } catch (e) {}
-      try { qAbort = new AbortController(); } catch (e) { qAbort = null; }
-      var sys = '你是题库检索助手。用户输入的是要搜索的关键词，可能有错别字、拼音缩写、口语说法。'
-        + '第一步先用一句话说出用户到底想找什么（哪怕是错别字/拼音缩写/口语，也要猜出真实意图），'
-        + '第二步按这个意图把查询词规范成医学教材里的说法，第三步给出 8~12 个相关检索词（同义词、近义表述、子概念、英文缩写）。'
-        + '只输出 JSON，不要解释：{"intent":"用户想找什么（≤30 字，用标准说法）","fixed":"规范化后的检索词（≤20 字）","fixes":["错→对"],"terms":[{"t":"词","k":"同义|近义表述|子概念|英文缩写","w":0.4~1.0}]}';
-      var usr = '用户的搜索词：' + q;
-      try {
-        aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], null,
-          qAbort ? qAbort.signal : undefined, { stream: false, temp: 0.2, maxTokens: 700 })
-          .then(function (txt) {
-            var o = aiqParse(txt);
-            if (!o) return;
-            aiqApply(q, o);
-            try { if (MT.q === q) paint(); } catch (e) {}
-          })['catch'](function () {});
-      } catch (e) {}
-    }, 400);
+    /* 不再调用模型做纠错/扩展词；相似度直接按用户输入算 */
   }
 
   /* 归一化：全角→半角、去空白/常见标点、小写（中文原样保留） */
@@ -376,6 +352,19 @@
     if (!q) return true;
     var h = nz(hay);
     if (!h) return false;
+    /* 相似度模式（✨ 打开时）：只看「查询与文本有多像」，≥0.55 算命中，不扩展词 */
+    if (S.ai && window.QSIM && q.length >= 2) {
+      if (QSIM.score(q, h) >= 0.55) return true;
+      var tk = (MT.toks && MT.toks.length > 1) ? MT.toks : null;
+      if (tk) {
+        if (MT.logic === 'and') {
+          for (var ia = 0; ia < tk.length; ia++) if (QSIM.score(tk[ia], h) < 0.55) return false;
+          return true;
+        }
+        for (var ib = 0; ib < tk.length; ib++) if (QSIM.score(tk[ib], h) >= 0.55) return true;
+      }
+      return false;
+    }
     var toks = (MT.toks && MT.toks.length) ? MT.toks : [q];
     if (MT.logic === 'and') {                    /* 交集：每个词都得命中 */
       for (var i = 0; i < toks.length; i++) {
@@ -522,30 +511,11 @@
     if (!el) return;
     if (!S.ai) { el.hidden = true; el.textContent = ''; return; }
     el.hidden = false;
-    if (q.length < 2) el.textContent = '✨ AI 模糊已开：输 2 个字以上，AI 会一起找同义说法';
-    else if (MT.q && AIQ.q === MT.q && (AIQ.intent || AIQ.fixed)) {
-      var head = AIQ.intent ? ('✨ 我理解你想找：' + AIQ.intent) : ('✨ AI 纠错：「' + MT.q + '」→「' + AIQ.fixed + '」');
-      var tail = (AIQ.fixed && AIQ.fixed !== MT.q && AIQ.intent) ? ('（原词「' + MT.q + '」→「' + AIQ.fixed + '」）') : '';
-      el.textContent = head + tail + ' · 扩展 ' + AIQ.terms.length + ' 词：' + AIQ.terms.slice(0, 5).join('、');
-    }
-    else if (MT.terms.length) el.textContent = '✨ AI 又想到 ' + MT.terms.length + ' 个说法：' + MT.terms.slice(0, 6).join('、');
-    else if (aiMute === q) el.textContent = '✨ AI 没给出扩展词（可能没配模型 / 服务没开），已只按字面找';
-    else if (aiAt && Date.now() - aiAt > 6000) el.textContent = '✨ AI 还没回话…（可到「设置 → AI 服务」看模型通不通）';
-    else el.textContent = '✨ AI 正在按意思扩展检索词…';
+    if (q.length < 2) el.textContent = '✨ 相似度搜索已开：输 2 个字以上，按字面相似度找（不扩展词、不调用 AI）';
+    else el.textContent = '✨ 相似度搜索：按查询与文本的字面相似度匹配，越像排越前（不扩展词、不调用 AI）';
   }
   function aiSchedule(q) {
-    if (lastAIQ === q) return;
-    lastAIQ = q; aiAt = Date.now(); aiMute = '';
-    setTimeout(function () {
-      try {
-        if (MT.q === q && !(window.qaiTerms ? (window.qaiTerms(q) || []).length : 0)) aiMute = q;
-      } catch (e) {}
-      if (MT.q === q) paint();
-    }, 5000);
-    try { if (typeof window.qaiExpandAny === 'function') window.qaiExpandAny(q); } catch (e) {}
-    clearTimeout(tmrAI);
-    tmrAI = setTimeout(function () { paint(); }, 900);
-    tmrAI = setTimeout(function () { paint(); }, 2600);
+    /* 不发网络请求、不扩展词；相似度在 hits() 里同步算 */
   }
 
   function paint() {
@@ -567,8 +537,6 @@
         if (MT.terms.indexOf(t0) < 0) MT.terms.push(t0);
       }
     }
-    if (S.ai && q.length >= 2 && AIQ.q !== q) aiFix(q);
-    if (S.ai && q.length >= 2 && !MT.terms.length) aiSchedule(q);
     aiNote(q);
     var bm = bankMap();
     var hit = { n: 0, c: 0 };

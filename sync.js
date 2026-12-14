@@ -774,6 +774,12 @@ async function syncPush(silent) {
   if (!silent) syncLog('已上传 ' + (bytes / 1024).toFixed(0) + ' KB（' + syncDevice() + '）');
   return bytes;
 }
+/* 401 = 平台不认这个令牌了（过期 / 被撤销 / 粘错）。记下来，同步页会弹一张专门的说明卡。 */
+function syncNoteAuthErr(e) {
+  if (e && e.status === 401) {
+    SYC.authFail = { label: syncP().label, owner: SYC.owner, repo: SYC.repo, at: Date.now() };
+  }
+}
 async function syncNow(silent) {
   if (!syncReady()) { if (!silent) toast('先填仓库和 token'); return { ok: false }; }
   if (SYNC_BUSY) { if (!silent) toast('正在同步，稍等'); return { ok: false }; }
@@ -797,6 +803,7 @@ async function syncNow(silent) {
     const bytes = await syncPush(true);
     SYC.lastAt = Date.now(); SYC.lastSha = (meta && meta.sha) || '';
     SYC.blocked = null;                       /* 能读能写说明通道已经好了 */
+    SYC.authFail = null;
     syncSave();
     let detail = '';
     if (merged) {
@@ -817,6 +824,7 @@ async function syncNow(silent) {
   } catch (e) {
     SYC.lastErr = e.message || String(e);
     if (e.blocked) SYC.blocked = { label: syncP().label, owner: SYC.owner, repo: SYC.repo, at: Date.now() };
+    syncNoteAuthErr(e);
     syncSave();
     syncLog('同步失败：' + SYC.lastErr + (e.hint ? '　' + e.hint : ''), true);
     syncBusy(false); syncState('同步失败：' + SYC.lastErr, 'bad');
@@ -852,6 +860,7 @@ async function syncPullOnly() {
     toast('已合并云端的 ' + r.added + ' 条新记录', 3600);
     syncSafeRender();
   } catch (e) {
+    syncNoteAuthErr(e); syncSave();
     syncLog('下载失败：' + (e.message || e), true);
     toast('下载失败：' + (e.message || e), 4600);
   } finally { SYNC_BUSY = false; syncBusy(false); if (route().name === 'sync') syncPaintStatus(); }
@@ -860,7 +869,7 @@ async function syncForcePush() {
   if (!syncReady()) return toast('先填仓库和 token');
   if (!confirm('把本机这份数据整个覆盖到云端？\n\n其它设备下次打开时会以云端为准（本机没有的记录会补上，本机多的记录不会丢）。')) return;
   try { const b = await syncPush(false); toast('已上传 ' + (b / 1024).toFixed(0) + ' KB'); render(); }
-  catch (e) { syncLog('上传失败：' + (e.message || e), true); toast('上传失败：' + (e.message || e), 4600); }
+  catch (e) { syncNoteAuthErr(e); syncSave(); syncLog('上传失败：' + (e.message || e), true); toast('上传失败：' + (e.message || e), 4600); }
 }
 async function syncTest() {
   syncState('正在测试…');
@@ -879,11 +888,12 @@ async function syncTest() {
         return;
       }
     }
-    if (SYC.blocked) { SYC.blocked = null; syncSave(); }
+    if (SYC.blocked || SYC.authFail) { SYC.blocked = null; SYC.authFail = null; syncSave(); }
     syncState('token 有效：' + login + '　仓库：' + repo, 'ok');
     syncLog('测试通过：' + login + '　' + repo);
   } catch (e) {
     if (e.blocked) SYC.blocked = { label: syncP().label, owner: SYC.owner, repo: SYC.repo, at: Date.now() };
+    syncNoteAuthErr(e);
     syncSave();
     syncState('测试失败：' + e.message, 'bad');
     syncLog('测试失败：' + e.message + (e.hint ? '　' + e.hint : ''), true);
@@ -1111,6 +1121,44 @@ function syncBlockedHtml() {
     + '<div class="small muted" style="margin-top:6px">建好后回到这里，把「仓库」改成新名字 → 点「测试连接」→ 通了再点「立即同步」。</div>'
     + '</div>';
 }
+/* 401（令牌失效）专用说明卡：告诉用户去哪生成新令牌、贴回哪一格，而不是只弹一句英文。 */
+function syncAuthHtml() {
+  const a = SYC.authFail;
+  if (!a) return '';
+  const p = syncP();
+  const isGit = SYC.provider === 'github';
+  const gen = isGit ? 'https://github.com/settings/tokens/new?scopes=repo&amp;description=shuati-sync' : 'https://gitee.com/profile/personal_access_tokens';
+  return '<div id="syncAuthCard" style="margin:10px 0;padding:10px 12px;border-radius:12px;'
+    + 'border:1px solid color-mix(in srgb,var(--bad,#df4040) 45%,transparent);'
+    + 'background:color-mix(in srgb,var(--bad,#df4040) 8%,transparent)">'
+    + '<div style="font-weight:700;margin-bottom:6px">🔑 ' + p.tokenLabel + '失效了（HTTP 401：Bad credentials）</div>'
+    + '<div class="small">' + p.label + ' 不认这个 ' + p.tokenLabel + ' 了：可能过期、被撤销，或者粘错了。'
+    + '这跟网络、仓库、数据都没关系——本机记录都还在，换一个新令牌就能接着同步。</div>'
+    + '<div class="small" style="margin-top:6px">' + (isGit
+      ? '去 <b>github.com/settings/tokens</b> 点 <b>Generate new token (classic)</b>，勾 <code>repo</code>（或 fine-grained：只选 <b>' + esc(SYC.owner || 'stain37') + '/' + esc(SYC.repo || 'shuati-sync') + '</b>，权限 <b>Contents: Read and write</b>），生成后复制 <code>ghp_…</code>。'
+      : '去 <b>gitee.com → 设置 → 安全设置 → 私人令牌</b> 重新生成一个，勾 <code>projects</code>。')
+    + '</div>'
+    + '<div class="actions" style="margin-top:8px">'
+    + '<button class="btn primary" id="syncAuthNew">去生成新令牌</button>'
+    + '<button class="btn" id="syncAuthPaste">我把新令牌贴进来</button>'
+    + '</div>'
+    + '<div class="small muted" style="margin-top:6px">把新令牌粘到下面「' + p.tokenLabel + '」框里 → 点「测试连接」→ 好了再点「立即同步」。</div>'
+    + '<div class="small muted" style="display:none">' + gen + '</div>'
+    + '</div>';
+}
+function syncAuthBind() {
+  if (!document.getElementById('syncAuthNew')) return;
+  on('syncAuthNew', () => {
+    const isGit = SYC.provider === 'github';
+    try { window.open(isGit ? 'https://github.com/settings/tokens/new?scopes=repo&description=shuati-sync' : 'https://gitee.com/profile/personal_access_tokens', '_blank'); } catch (e) {}
+    toast('生成后复制那串令牌，回到这里粘进「' + syncP().tokenLabel + '」框，再点「测试连接」', 8000);
+  });
+  on('syncAuthPaste', () => {
+    const el = document.getElementById('syncToken');
+    if (el) { try { el.scrollIntoView({ block: 'center' }); el.focus(); el.select(); } catch (e) {} }
+    toast('把新令牌粘到「' + syncP().tokenLabel + '」框里，然后点它右边的「测试连接」', 6000);
+  });
+}
 function syncBlockBind() {
   if (!document.getElementById('syncBlockNew')) return;
   on('syncBlockNew', () => {
@@ -1142,7 +1190,7 @@ function syncCardHtml() {
   L.push('<div class="card kbcard">');
   L.push('<div class="kbhead">云同步 <span class="small muted">用一个私有仓库当云盘（GitHub / 码云）：电脑 ↔ 手机都能读同一份记录</span></div>');
   L.push('<div class="tools"><span id="syncStatusLine">' + syncStatusHtml() + '</span><span class="syncSpin small muted" style="display:none">同步中…</span><span class="aistate" id="syncState"></span></div>');
-  L.push('<div id="syncBlockWrap">' + syncBlockedHtml() + '</div>');
+  L.push('<div id="syncBlockWrap">' + syncBlockedHtml() + syncAuthHtml() + '</div>');
   L.push('<div class="tools"><span class="tl">云盘</span><select class="num" id="syncProvider">'
     + Object.keys(SYNC_PROVIDERS).map(k => '<option value="' + k + '"' + (SYC.provider === k ? ' selected' : '') + '>'
       + esc(SYNC_PROVIDERS[k].label) + '　' + esc(SYNC_PROVIDERS[k].speed) + '</option>').join('')
@@ -1300,6 +1348,7 @@ function syncQuickCfgHtml() {
 function renderSync() {
   $('view').innerHTML = '<h2 class="sec">云同步</h2>' + syncQuickCfgHtml() + syncCardHtml() + syncHelpHtml();
   syncPaintStatus();
+  syncAuthBind();
   syncBind();
 }
 function syncPaintStatus() {
@@ -1310,8 +1359,8 @@ function syncPaintStatus() {
   /* 「仓库被屏蔽」那张卡：同步/测试失败后要当场出现，不能等下次进这个页面才画 */
   const wrap = document.getElementById('syncBlockWrap');
   if (wrap) {
-    const html = syncBlockedHtml();
-    if (wrap.innerHTML !== html) { wrap.innerHTML = html; syncBlockBind(); }
+    const html = syncBlockedHtml() + syncAuthHtml();
+    if (wrap.innerHTML !== html) { wrap.innerHTML = html; syncBlockBind(); syncAuthBind(); }
   }
 }
 function syncReadForm() {

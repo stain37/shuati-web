@@ -1,17 +1,82 @@
-/* sim.js —— 作答界面的「🔍 相似题」
+/* sim.js —— 作答界面的「🔍 相似题」（阅读模式）
    1) 本地：中文 2-gram TF-IDF 余弦 + 标签/题型/科目加成，秒出候选
    2) AI 精排（可选，要有模型）：把当前题和候选交给 aiChat，让它挑并说明为什么像
+   3) 界面：左边直接是选中那道相似题的完整题目（题干 / 选项 / 答案 / 解析），
+      右边是原题与知识点，底部一排「相似题 1 2 3」直接切换；相似度低于 60% 的不显示。
    依赖（都是经典脚本的全局函数/常量）：bankById / allBanks / QZ / render / esc / $ /
-   tagListOf / basicTags / aiChat / aiErrInfo
+   tagListOf / basicTags / aiChat / aiErrInfo / mdToHtml / optText
    自己挂在 window.SIMQ。 */
 (function () {
   'use strict';
 
-  var MAXC = 14;          /* 最多列多少条候选 */
+  var MAXC = 14;          /* 最多留多少条候选 */
   var AI_TOPN = 8;        /* 交给 AI 精排的候选数 */
   var AI_TIMEOUT = 20000;
+  var MIN_PCT = 60;       /* 相似度低于这个百分比的不显示 */
 
-  var S = { open: false, scope: 'bank', ai: null, abort: null, seq: 0, note: '', mode: 'q', text: '' };
+  /* ---------- 结果缓存（同一道题只算一次） ---------- */
+  var CACHE_KEY = 'qbank.sim.cache.v1';
+  var CACHE_MAX = 400;
+  var CACHE_TTL = 30 * 86400000;
+
+  function cacheAll() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function cacheWrite(m) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function qkeyOf() {
+    if (S.mode === 'text') return '';
+    return String(S.bankId || '') + '#' + String((S.curQ && S.curQ.id) || '');
+  }
+  function cacheGet(k) {
+    if (!k) return null;
+    var e = cacheAll()[k];
+    if (!e || !e.ts || (Date.now() - e.ts) > CACHE_TTL) return null;
+    if (!e.it || !e.it.length) return null;
+    return e;
+  }
+  function cachePut(k, items, aiDone) {
+    if (!k) return;
+    var m = cacheAll();
+    m[k] = {
+      ts: Date.now(), ai: aiDone ? 1 : 0, scope: S.scope, n: S.all.length,
+      it: items.map(function (it) {
+        return { b: it.bank && it.bank.id, q: it.q && it.q.id, r: it.rel || 0, s: it.score || 0, ai: it.ai ? 1 : 0, w: it.why || '' };
+      })
+    };
+    var keys = Object.keys(m);
+    if (keys.length > CACHE_MAX) {
+      keys.sort(function (a, b) { return (m[a].ts || 0) - (m[b].ts || 0); });
+      for (var i = 0; i < keys.length - CACHE_MAX; i++) delete m[keys[i]];
+    }
+    cacheWrite(m);
+  }
+  function cacheDel(k) {
+    if (!k) return;
+    var m = cacheAll();
+    if (m[k]) { delete m[k]; cacheWrite(m); }
+  }
+  /* 把缓存里的 id 还原成题目对象；有题找不到就别用缓存 */
+  function cacheRestore(e) {
+    var out = [];
+    for (var i = 0; i < e.it.length; i++) {
+      var c = e.it[i], b = null;
+      try { b = bankById(c.b); } catch (x) {}
+      if (!b) return null;
+      var q = (b.questions || []).filter(function (x) { return String(x.id) === String(c.q); })[0];
+      if (!q) return null;
+      out.push({ bank: b, q: q, rel: c.r, score: c.s, ai: !!c.ai, why: c.w || '' });
+    }
+    return out.length ? out : null;
+  }
+
+  var S = {
+    open: false, scope: 'bank', mode: 'q', text: '',
+    abort: null, seq: 0, note: '',
+    items: [], all: [], idx: 0, total: 0, aiBusy: false,
+    filter: true          /* 只显示相似度 ≥ MIN_PCT 的（可关掉看全部候选） */
+  };
 
   /* ---------- 文本与相似度 ---------- */
 
@@ -176,66 +241,70 @@
     return out;
   }
 
-  /* ---------- 渲染 ---------- */
+  /* ---------- 小工具 ---------- */
 
-  function pct(x) { return Math.max(1, Math.min(99, Math.round(x * 100))); }
+  /* 显示用的百分比：把第一名折算成 100%，再做平方根平滑——
+     原始余弦值普遍偏小（0.1~0.5），直接线性显示会把「其实还挺像」的题压到 20% 以下；
+     平方根之后 36% 的相似度显示成 60%，更接近人的直觉。 */
+  function pct(x) {
+    x = Math.max(0, Math.min(1, x || 0));
+    return Math.max(1, Math.min(99, Math.round(Math.sqrt(x) * 100)));
+  }
 
   function cut(s, n) {
     s = String(s || '').replace(/\s+/g, ' ').trim();
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
 
-  function rowHtml(it, i) {
-    var why = it.why ? '<div class="sim-why">' + esc(it.why) + '</div>' : '';
-    var same = it.bank && curBankId && it.bank.id !== curBankId
-      ? '<span class="sim-bank">' + esc(it.bank.title || '') + '</span>' : '';
-    var isAi = !!it.ai;
-    var scoreCell = isAi
-      ? '<div class="sim-score sim-ai"><b>✨</b></div>'
-      : '<div class="sim-score"><b>' + pct(it.rel || it.score) + '</b><span>%</span></div>';
-    var localPct = isAi ? '<span class="sim-bank">本地 ' + pct(it.rel || it.score) + '%</span>' : '';
-    return '<div class="sim-row' + (isAi ? ' is-ai' : '') + '" data-simrow="' + i + '">'
-      + scoreCell
-      + '<div class="sim-main">'
-      + '<div class="sim-q">' + esc(cut(it.q.stem, 90)) + '</div>'
-      + '<div class="sim-meta">' + localPct + same + '<span>' + esc(tagLine(it)) + '</span></div>'
-      + why
-      + '</div>'
-      + '<button type="button" class="btn tiny sim-go" data-simgo="' + i + '">跳过去</button>'
-      + '</div>';
+  function mdToHtmlSafe(s) {
+    try { if (typeof mdToHtml === 'function') return mdToHtml(String(s || '')); } catch (e) {}
+    return esc(String(s || '')).replace(/\n/g, '<br>');
   }
 
-  function tagLine(it) {
-    var t = [];
-    try {
-      var list = tagListOf(it.bank.id + '#' + it.q.id) || [];
-      t = list.slice(0, 3);
-    } catch (e) {}
-    if (!t.length) t = ['无标签'];
-    return t.join(' · ');
+  function stemHtml(s) {
+    return mdToHtmlSafe(String(s || '')).replace(/^<p>/, '').replace(/<\/p>$/, '');
   }
 
-  var curBankId = null;
-  var curQ = null;
-  var results = [];
+  function optLetter(i) { return 'ABCDEFGHIJKL'[i] || ''; }
+
+  function tagsOf(bankId, q) {
+    var out = [];
+    try { out = (tagListOf(bankId + '#' + q.id) || []).slice(0, 8); } catch (e) {}
+    return out;
+  }
+
+  function tagsHtml(list) {
+    if (!list || !list.length) return '<span class="simr-muted">还没打考点标签</span>';
+    return list.map(function (t) { return '<span class="simr-tag">' + esc(t) + '</span>'; }).join('');
+  }
+
+  /* ---------- 面板 ---------- */
 
   function panelHtml() {
     return '<div class="sim-mask" id="simMask" hidden>'
-      + '<div class="sim-panel" role="dialog" aria-label="相似题">'
-      + '<div class="sim-head">'
-      + '<b id="simTitle">相似题</b>'
-      + '<button type="button" class="btn tiny sim-x" id="simX" aria-label="关闭">✕</button>'
-      + '</div>'
-      + '<div class="sim-acts">'
+      + '<div class="simr" role="dialog" aria-label="相似题">'
+      + '<div class="simr-bar">'
+      + '<b class="simr-title">相似题</b>'
+      + '<span class="simr-count" id="simrCount"></span>'
+      + '<span class="simr-grow"></span>'
+      + '<label class="simr-scope"><input type="checkbox" id="simFilter" checked> 只显示 ≥' + MIN_PCT + '%</label>'
+      + '<label class="simr-scope"><input type="checkbox" id="simAll"> 也找别的题库</label>'
+      + '<button type="button" class="btn tiny" id="simRefresh" title="丢掉这道题上次的缓存，重新算一遍（会重新问一次 AI）">↻ 重新算一次</button>'
       + '<button type="button" class="btn tiny" id="simAi">✨ AI 精排</button>'
-      + '<label class="sim-scope"><input type="checkbox" id="simAll"> 也找别的题库</label>'
-      + '<span class="sim-note small muted" id="simNote"></span>'
+      + '<button type="button" class="btn tiny simr-x" id="simX" aria-label="关闭">✕</button>'
       + '</div>'
-      + '<div class="sim-list" id="simList"></div>'
-      + '<div class="sim-foot small muted">本地按题干 / 选项 / 标签的字面相似度排序。配了模型后点「✨ AI 精排」，会让它再挑一遍并说明为什么像。</div>'
-      + '<div class="sim-maprow"><button type="button" class="btn tiny" id="simMap">🗺 在脑图里看全部</button><span class="small muted">把这道题、最像的几道、它的考点摊成一张可拖动的图</span></div>'
+      + '<div class="simr-body">'
+      + '<div class="simr-main" id="simrMain"></div>'
+      + '<aside class="simr-side" id="simrSide"></aside>'
+      + '</div>'
+      + '<div class="simr-foot">'
+      + '<div class="simr-tabs" id="simrTabs"></div>'
+      + '<div class="simr-note small muted" id="simNote"></div>'
+      + '</div>'
       + '</div></div>';
   }
+
+  var el = {};
 
   function ensurePanel() {
     var m = document.getElementById('simMask');
@@ -244,59 +313,225 @@
     d.innerHTML = panelHtml();
     m = d.firstChild;
     document.body.appendChild(m);
+    m.classList.add('simr-mask');
+    el.mask = m;
+    el.main = m.querySelector('#simrMain');
+    el.side = m.querySelector('#simrSide');
+    el.tabs = m.querySelector('#simrTabs');
+    el.tabBox = m.querySelector('#simrTabs');
+    el.count = m.querySelector('#simrCount');
+    el.note = m.querySelector('#simNote');
+    el.ai = m.querySelector('#simAi');
+
     m.addEventListener('click', function (e) {
       if (e.target === m) close();
+      var tab = e.target.closest ? e.target.closest('[data-simtab]') : null;
+      if (tab) { go(+tab.getAttribute('data-simtab')); return; }
+      var jumpBtn = e.target.closest ? e.target.closest('[data-simjump]') : null;
+      if (jumpBtn) { jump(S.items[+jumpBtn.getAttribute('data-simjump')]); return; }
+      var navBtn = e.target.closest ? e.target.closest('[data-simnav]') : null;
+      if (navBtn) { go(S.idx + (+navBtn.getAttribute('data-simnav'))); }
     });
     m.querySelector('#simX').addEventListener('click', close);
-    m.querySelector('#simAi').addEventListener('click', aiRank);
-    var mb = m.querySelector('#simMap');
-    if (mb) mb.addEventListener('click', function () {
-      close();
-      if (window.MAPQ) MAPQ.open(); else if (typeof toast === 'function') toast('脑图模块没加载（map.js）', 1800, 'bad');
+    m.querySelector('#simAi').addEventListener('click', function () { aiRank({ auto: false }); });
+    m.querySelector('#simRefresh').addEventListener('click', function () {
+      cacheDel(qkeyOf());
+      S.cached = false;
+      paint();
+      if (aiReady()) aiRank({ auto: false });
+      else el.note.textContent = '已经重算（没配模型，只有本地相似度）';
     });
     m.querySelector('#simAll').addEventListener('change', function (e) {
       S.scope = e.target.checked ? 'all' : 'bank';
       paint();
     });
-    m.querySelector('#simList').addEventListener('click', function (e) {
-      var b = e.target.closest ? e.target.closest('[data-simgo]') : null;
-      if (!b) return;
-      var i = +b.getAttribute('data-simgo');
-      jump(results[i]);
+    var fb = m.querySelector('#simFilter');
+    if (fb) fb.addEventListener('change', function (e) {
+      S.filter = !!e.target.checked;
+      applyFilter();
+      renderAll();
+      paintCount();
     });
+    document.addEventListener('keydown', onKey, true);
     return m;
+  }
+
+  function onKey(e) {
+    if (!S.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); go(S.idx - 1); return; }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); go(S.idx + 1); return; }
+    if (e.key === 'j' || e.key === 'k') { e.preventDefault(); e.stopPropagation(); go(S.idx + (e.key === 'j' ? 1 : -1)); return; }
+    /* 面板开着的时候别让答题页的 A–H / Enter 快捷键生效 */
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.metaKey && !e.ctrlKey) e.stopPropagation();
+  }
+
+  /* 过滤只影响「显示」，候选池始终是全部；AI 精排挑中的那几条永远保留 */
+  function applyFilter() {
+    var all = S.all || [];
+    if (!S.filter) { S.items = all.slice(); }
+    else {
+      S.items = all.filter(function (it) { return it.ai || pct(it.rel || it.score) >= MIN_PCT; });
+      if (!S.items.length && all.length) S.items = all.slice(0, 1);
+    }
+    if (S.idx >= S.items.length) S.idx = 0;
+  }
+
+  function paintCount() {
+    if (!el.count) return;
+    var n = S.items.length, t = (S.all || []).length;
+    var aiN = S.items.filter(function (it) { return !!it.ai; }).length;
+    if (!n) { el.count.textContent = t ? '这一批候选都低于 ' + MIN_PCT + '%（可取消勾选看全部）' : ''; return; }
+    if (!S.filter) { el.count.textContent = '共 ' + n + ' 道候选（未过滤）'; return; }
+    el.count.textContent = '显示 ' + n + ' 道'
+      + (aiN ? '（含 AI 推荐 ' + aiN + ' 道）' : '（相似度 ≥ ' + MIN_PCT + '%）')
+      + (t > n + aiN ? '，另有 ' + (t - n) + ' 道更远已隐藏' : '');
   }
 
   function paint() {
     var m = ensurePanel();
     var bank = null;
-    try { bank = bankById(curBankId); } catch (e) {}
+    try { bank = bankById(S.bankId); } catch (e) {}
     var isText = S.mode === 'text';
-    if (isText) {
-      results = rankText(S.text, S.scope);
-    } else {
-      results = rank(curQ, curBankId, S.scope);
-    }
-    var list = m.querySelector('#simList');
-    m.querySelector('#simTitle').textContent = isText ? '选中文字 · 相关题' : '相似题';
-    var note = m.querySelector('#simNote');
-    var where = S.scope === 'all' ? '全部题库' : ((bank && bank.title) || '本题库');
-    if (isText) where = '关键词：' + cut(S.text, 24) + ' · ' + where;
-    if (!results.length) {
-      list.innerHTML = '<div class="sim-empty">'
-        + (isText ? '这段文字在题库里没找到明显相关的题。' : '这个范围里没找到明显相似的题。')
-        + '换「也找别的题库」试试，或者先给题目打上考点标签。</div>';
-      note.textContent = where;
+
+    S.all = (isText ? rankText(S.text, S.scope) : rank(S.curQ, S.bankId, S.scope)) || [];
+    S.total = S.all.length;
+    S.idx = 0;
+    applyFilter();
+    paintCount();
+    el.note.textContent = '范围：' + (isText ? '关键词「' + cut(S.text, 18) + '」 · ' : '')
+      + (S.scope === 'all' ? '全部题库' : ((bank && bank.title) || '本题库'))
+      + (S.items.length > 1 ? ' · 点下面的数字或按 ←/→ 切换' : '')
+      + ' · Esc 关闭';
+
+    renderAll();
+    cachePut(qkeyOf(), S.all, S.all.some(function (it) { return !!it.ai; }));
+    return m;
+  }
+
+  function renderAll() {
+    renderMain();
+    renderSide();
+    renderTabs();
+  }
+
+  function renderTabs() {
+    if (!el.tabs) return;
+    if (S.items.length <= 1) {
+      el.tabs.innerHTML = S.items.length === 1
+        ? '<button type="button" class="simr-tab on" data-simtab="0">相似题 1</button>'
+        : '';
       return;
     }
-    list.innerHTML = results.map(rowHtml).join('');
-    note.textContent = where + ' · 共 ' + results.length + ' 条';
+    el.tabs.innerHTML = '<button type="button" class="simr-nav" data-simnav="-1"' + (S.idx === 0 ? ' disabled' : '') + '>‹</button>'
+      + S.items.map(function (it, i) {
+        return '<button type="button" class="simr-tab' + (i === S.idx ? ' on' : '') + '" data-simtab="' + i + '" title="' + esc(cut(it.q.stem, 40)) + '">'
+          + '相似题 ' + (i + 1) + '<span class="simr-tabp">' + (it.ai ? 'AI' : pct(it.rel || it.score) + '%') + '</span></button>';
+      }).join('')
+      + '<button type="button" class="simr-nav" data-simnav="1"' + (S.idx === S.items.length - 1 ? ' disabled' : '') + '>›</button>';
+  }
+
+  function renderMain() {
+    if (!el.main) return;
+    if (!S.items.length) {
+      el.main.innerHTML = '<div class="simr-empty">'
+        + (S.mode === 'text' ? '这段文字在题库里没找到 60% 以上的相关题。' : '这个范围里没有相似度 60% 以上的题。')
+        + '<br>换「也找别的题库」试试，或者先给题目打上考点标签。</div>';
+      return;
+    }
+    var it = S.items[S.idx];
+    var q = it.q;
+    var bankTitle = (it.bank && it.bank.title) || '题库';
+    var isCurBank = it.bank && it.bank.id === S.bankId;
+    var ans = [];
+    try { ans = q.answer || []; } catch (e) {}
+    if (!ans.length && q.answer) ans = [].concat(q.answer);
+
+    var opts = (q.options || []).map(function (o, i) {
+      var L = optLetter(i);
+      var right = ans.indexOf(L) >= 0;
+      return '<div class="simr-opt' + (right ? ' right' : '') + '">'
+        + '<span class="simr-k">' + L + '</span>'
+        + '<span class="simr-otext">' + stemHtml(o) + '</span>'
+        + (right ? '<span class="simr-mark">✓</span>' : '')
+        + '</div>';
+    }).join('');
+
+    var exp = q.explain ? '<details class="simr-exp" open><summary>解析</summary><div class="simr-md">' + mdToHtmlSafe(q.explain) + '</div></details>' : '';
+
+    el.main.innerHTML = ''
+      + '<div class="simr-head">'
+      + (it.ai
+        ? '<span class="simr-pct simr-pct-ai"><b>AI</b> 推荐</span><span class="simr-muted small">本地相似度 ' + pct(it.rel || it.score) + '%</span>'
+        : '<span class="simr-pct"><b>' + pct(it.rel || it.score) + '</b>%</span>')
+      + '<span class="simr-meta">' + esc(bankTitle) + (isCurBank ? '' : ' · 别的题库') + '</span>'
+      + '<span class="simr-grow"></span>'
+      + (S.items.length > 1 ? '<span class="simr-muted small">第 ' + (S.idx + 1) + ' / ' + S.items.length + ' 道</span>' : '')
+      + '</div>'
+      + (it.why ? '<div class="simr-why">AI：' + esc(it.why) + '</div>' : '')
+      + '<div class="simr-stem">' + stemHtml(q.stem) + '</div>'
+      + (opts ? '<div class="simr-opts">' + opts + '</div>' : '')
+      + '<div class="simr-ansline">正确答案：<b>' + (ans.join('') || '—') + '</b></div>'
+      + exp
+      + '<div class="simr-act">'
+      + '<button type="button" class="btn small primary" data-simjump="' + S.idx + '">去刷这道题 →</button>'
+      + '<span class="simr-muted">' + (S.items.length > 1 ? '（用下面的「相似题 1 / 2 / 3」或 ←/→ 直接换）' : '') + '</span>'
+      + '</div>';
+  }
+
+  function renderSide() {
+    if (!el.side) return;
+    var html = '';
+    if (S.mode === 'text') {
+      html += '<section class="simr-card"><h4>选中的文字</h4><div class="simr-src">' + esc(cut(S.text, 320)) + '</div></section>';
+    } else if (S.curQ) {
+      html += '<section class="simr-card"><h4>原题</h4>'
+        + '<div class="simr-src">' + stemHtml(cut(S.curQ.stem, 220)) + '</div>'
+        + '<div class="simr-ans-mini">答案：' + esc((S.curQ.answer || []).join('') || '—') + '</div>'
+        + '</section>'
+        + '<section class="simr-card"><h4>原题的知识点</h4><div class="simr-tags">' + tagsHtml(tagsOf(S.bankId, S.curQ)) + '</div>'
+        + '<div class="simr-muted small">相似题的知识点：</div><div class="simr-tags">'
+        + tagsHtml(S.items.length ? tagsOf(S.items[S.idx].bank.id, S.items[S.idx].q) : [])
+        + '</div></section>';
+    }
+    html += '<section class="simr-card simr-tip"><h4>说明</h4>'
+      + '<div class="simr-muted small">按题干 + 解析的字面相似度（中文 2-gram TF-IDF）算，再按考点标签重合加权。'
+      + '百分比 = 相对第一名（约 100%）的比例，并做了平方根平滑：'
+      + MIN_PCT + '% 大约相当于原始相似度是最像那道题的 36%。'
+      + '取消勾选「只显示 ≥' + MIN_PCT + '%」能看到全部候选；AI 推荐的那几条不受这个限制。</div>'
+      + '</section>';
+    el.side.innerHTML = html;
+  }
+
+  function go(i) {
+    if (!S.items.length) return;
+    if (i < 0) i = 0;
+    if (i > S.items.length - 1) i = S.items.length - 1;
+    if (i === S.idx) return;
+    S.idx = i;
+    renderMain();
+    renderSide();
+    renderTabs();
+    try { el.main.scrollTop = 0; } catch (e) {}
+    try { window.scrollTo(0, 0); } catch (e) {}
   }
 
   function jump(it) {
     if (!it || !it.bank) return;
-    var sameBank = it.bank.id === curBankId;
+    var onQuiz = false;
+    try { var r0 = (typeof route === 'function') ? route() : null; onQuiz = !!(r0 && (r0.name === 'quiz' || r0.name === 'exam')); } catch (e0) {}
+    var sameBank = it.bank.id === S.bankId;
     close();
+    if (!onQuiz) {
+      /* 面板是在搜索 / 错题 / 收藏页打开的：正常路由进答题页，并把光标落到这道题 */
+      try {
+        QZ.bankId = it.bank.id; QZ.filter = 'all'; QZ.order = null; QZ.subject = '';
+        QZ.cur = it.q.id; QZ.focusCur = true;
+      } catch (e1) {}
+      try { location.hash = '#/bank/' + it.bank.id; } catch (e2) {}
+      return;
+    }
     if (sameBank) {
       /* 记下跳转前那道题：这样点「返回」会先回到它，而不是一路退回主页 */
       try { if (QZ.cur && QZ.cur !== it.q.id) QZ.__jumpPrev = QZ.cur; } catch (e) {}
@@ -322,9 +557,8 @@
   }
 
   function candidatesForAi() {
-    return results.slice(0, AI_TOPN).map(function (it, i) {
-      var tags = tagLine(it);
-      return (i + 1) + '. [' + tags + '] ' + cut(it.q.stem, 160);
+    return S.all.slice(0, AI_TOPN).map(function (it, i) {
+      return (i + 1) + '. [' + tagsOf(it.bank.id, it.q).join('/') + '] ' + cut(it.q.stem, 160);
     }).join('\n');
   }
 
@@ -344,13 +578,12 @@
     return out.length ? out : null;
   }
 
-  function aiRank() {
-    var m = ensurePanel();
-    var note = m.querySelector('#simNote');
-    var btn = m.querySelector('#simAi');
-    if (!results.length) { note.textContent = '还没有候选，先看一眼列表'; return; }
+  function aiRank(opts) {
+    var auto = !!(opts && opts.auto);
+    ensurePanel();
+    if (!S.all || !S.all.length) { el.note.textContent = '还没有候选，先看一眼列表'; return; }
     if (!aiReady()) {
-      note.textContent = '还没配模型：去「设置 → AI 服务」填好模型再来';
+      el.note.textContent = '还没配模型：去「设置 → AI 服务」填好模型再来';
       return;
     }
     var seq = ++S.seq;
@@ -359,22 +592,19 @@
     S.abort = ctl;
     var timedOut = false;
     var timer = setTimeout(function () { timedOut = true; if (ctl) { try { ctl.abort(); } catch (e) {} } }, AI_TIMEOUT);
-    btn.disabled = true;
-    note.textContent = 'AI 正在挑…';
+    el.ai.disabled = true;
+    el.note.textContent = 'AI 正在挑…';
 
     var isText = S.mode === 'text';
-    var sys = isText
-      ? ('你是医学题库的助教。用户给了「一段原文 / 笔记」和若干「候选题」，'
-        + '请挑出考查这段文字里知识点的候选，最多 5 个，按相关度从高到低。')
-      : ('你是医学题库的助教。用户给了 1 道「当前题」和若干「候选题」，'
-        + '请挑出与当前题考查同一知识点、或容易混淆的候选，最多 5 个，按相关度从高到低。')
+    var curStem = isText ? cut(S.text, 400) : cut(S.curQ && S.curQ.stem, 220);
+    var sys = (isText
+      ? '你是医学题库的助教。用户给了「一段原文 / 笔记」和若干「候选题」，请挑出考查这段文字里知识点的候选，最多 5 个，按相关度从高到低。'
+      : '你是医学题库的助教。用户给了 1 道「当前题」和若干「候选题」，请挑出与当前题考查同一知识点、或容易混淆的候选，最多 5 个，按相关度从高到低。')
       + '只输出一行 JSON：{"picks":[{"i":候选序号,"why":"不超过 18 个字说明为什么像"}]}。'
       + '不要输出别的任何文字；一条都不像就输出 {"picks":[]}。';
-    var user = isText
-      ? ('原文：\n' + cut(S.text, 400) + '\n\n候选题：\n' + candidatesForAi())
-      : ('当前题：\n' + cut(curQ.stem, 220)
-        + '\n选项：' + (curQ.options || []).map(function (o, i) { return 'ABCDEFGH'[i] + '.' + cut(o, 24); }).join(' ')
-        + '\n\n候选题：\n' + candidatesForAi());
+    var user = (isText ? '原文：\n' + curStem : '当前题：\n' + curStem
+      + '\n选项：' + (S.curQ.options || []).map(function (o, i) { return optLetter(i) + '.' + cut(o, 24); }).join(' '))
+      + '\n\n候选题：\n' + candidatesForAi();
 
     var p;
     try {
@@ -387,11 +617,11 @@
     }
     Promise.resolve(p).then(function (txt) {
       if (seq !== S.seq) return;
-      var picks = parseAi(txt, Math.min(AI_TOPN, results.length));
-      if (!picks || !picks.length) { note.textContent = 'AI 说没有特别像的，看本地结果就行'; return; }
+      var picks = parseAi(txt, Math.min(AI_TOPN, S.all.length));
+      if (!picks || !picks.length) { el.note.textContent = 'AI 说没有特别像的，看本地结果就行'; return; }
       var head = [], seen = Object.create(null);
       picks.forEach(function (pk) {
-        var it = results[pk.i];
+        var it = S.all[pk.i];
         if (!it || seen[pk.i]) return;
         seen[pk.i] = 1;
         var cp = {};
@@ -399,26 +629,34 @@
         cp.why = pk.why; cp.ai = true;
         head.push(cp);
       });
-      var rest = results.filter(function (_, i) { return !seen[i]; });
-      results = head.concat(rest);
-      m.querySelector('#simList').innerHTML = results.map(rowHtml).join('');
-      note.textContent = 'AI 挑了 ' + head.length + ' 条（带理由的那几条）';
+      var rest = S.all.filter(function (_, i) { return !seen[i]; });
+      S.all = head.concat(rest);
+      S.idx = 0;
+      applyFilter();
+      paintCount();
+      renderAll();
+      cachePut(qkeyOf(), S.all, true);
+      el.note.textContent = (auto ? '已自动用 AI 精排：' : '')
+        + 'AI 挑了 ' + head.length + ' 条（带理由的排在最前，不受 ' + MIN_PCT + '% 限制）· 结果已存，下次打开直接看';
     }).catch(function (e) {
       if (seq !== S.seq) return;
       if (e && e.name === 'AbortError' && !timedOut) return;
       var info = (timedOut)
         ? { msg: 'AI 20 秒没返回', hint: '模型可能太慢，换个小的试试' }
         : ((typeof aiErrInfo === 'function') ? aiErrInfo(e) : { msg: (e && e.message) || '出错', hint: '' });
-      note.textContent = info.msg + (info.hint ? ' · ' + info.hint : '');
+      cachePut(qkeyOf(), S.all, false);
+      el.note.textContent = info.msg + (info.hint ? ' · ' + info.hint : '')
+        + '（这次先按本地相似度排；点「↻ 重新算一次」再问一次）';
     }).then(function () {
       clearTimeout(timer);
       if (S.abort === ctl) S.abort = null;
-      if (btn) btn.disabled = false;
+      if (el.ai) el.ai.disabled = false;
     });
   }
 
   /* ---------- 开关 ---------- */
 
+  /* 打开面板：默认「也找别的题库」；这道题算过就直接用缓存，没算过就本地算 + 自动 AI 精排并缓存 */
   function open() {
     var bank = null, q = null;
     try { bank = bankById(QZ.bankId); } catch (e) {}
@@ -427,20 +665,67 @@
       q = (bank.questions || []).filter(function (x) { return String(x.id) === String(QZ.cur); })[0];
     } catch (e) {}
     if (!q) return;
-    curBankId = bank.id;
-    curQ = q;
+    showFor(bank, q);
+  }
+
+  /* 从「错题 / 收藏 / 搜索」列表里某一题直接打开（不在答题页也能用） */
+  function openFor(bankId, qid, qObj) {
+    var bank = null;
+    try { bank = bankById(bankId); } catch (e) {}
+    if (!bank) {
+      try { bank = (allBanks() || []).filter(function (b) { return b && b.id === bankId; })[0] || null; } catch (e2) {}
+    }
+    if (!bank) { if (typeof toast === 'function') toast('这道题所在的题库不在了'); return; }
+    var q = qObj || null;
+    if (!q) {
+      try { q = (bank.questions || []).filter(function (x) { return String(x.id) === String(qid); })[0] || null; } catch (e3) {}
+    }
+    if (!q) { if (typeof toast === 'function') toast('找不到这道题（可能被删过）'); return; }
+    showFor(bank, q);
+  }
+
+  function showFor(bank, q) {
+    if (!bank || !q) return;
+    S.bankId = bank.id;
+    S.curQ = q;
     S.mode = 'q';
     S.text = '';
+    S.scope = 'all';
+    S.idx = 0;
+    S.cached = false;
     S.open = true;
     var m = ensurePanel();
     m.hidden = false;
     m.classList.add('show');
+    document.body.classList.add('simr-open');
+    var cbAll = m.querySelector('#simAll');
+    if (cbAll) cbAll.checked = true;
+    var cbF = m.querySelector('#simFilter');
+    if (cbF) cbF.checked = !!S.filter;
+
+    var key = qkeyOf();
+    var hit = cacheGet(key);
+    var restored = hit ? cacheRestore(hit) : null;
+    if (restored) {
+      S.all = restored;
+      S.total = restored.length;
+      S.cached = true;
+      applyFilter();
+      paintCount();
+      renderAll();
+      el.note.textContent = '这道题上次算过，直接用上次的结果（' + new Date(hit.ts).toLocaleString()
+        + (hit.ai ? ' · 含 AI 精排' : '') + '）· 要更新点「↻ 重新算一次」';
+      return;
+    }
     paint();
+    /* 第一次打开：本地算完自动跑一次 AI 精排（结果会存下来，下次不再问模型） */
+    if (aiReady()) setTimeout(function () { if (S.open) aiRank({ auto: true }); }, 80);
   }
 
   function close() {
     var m = document.getElementById('simMask');
     if (m) { m.classList.remove('show'); m.hidden = true; }
+    document.body.classList.remove('simr-open');
     S.open = false;
     S.seq++;
     if (S.abort) { try { S.abort.abort(); } catch (e) {} S.abort = null; }
@@ -456,12 +741,14 @@
     S.mode = 'text';
     S.text = t;
     S.scope = 'all';
-    curQ = null;
-    curBankId = null;
+    S.curQ = null;
+    S.bankId = null;
+    S.idx = 0;
     S.open = true;
     var m = ensurePanel();
     m.hidden = false;
     m.classList.add('show');
+    document.body.classList.add('simr-open');
     var all = m.querySelector('#simAll');
     if (all) all.checked = true;
     paint();
@@ -473,8 +760,12 @@
   window.addEventListener('hashchange', function () { if (S.open) close(); });
 
   window.SIMQ = {
-    open: open, openText: openText, close: close, toggle: toggle,
-    rank: function (scope) { S.scope = scope || 'bank'; if (curQ) paint(); },
-    state: function () { return { open: S.open, scope: S.scope, n: results.length, aiReady: aiReady() }; }
+    open: open, openFor: openFor, openText: openText, close: close, toggle: toggle,
+    rank: function (scope) { S.scope = scope || 'bank'; if (S.curQ || S.mode === 'text') paint(); },
+    next: function () { go(S.idx + 1); },
+    prev: function () { go(S.idx - 1); },
+    state: function () {
+      return { open: S.open, scope: S.scope, n: S.items.length, total: S.total, idx: S.idx, aiReady: aiReady() };
+    }
   };
 })();

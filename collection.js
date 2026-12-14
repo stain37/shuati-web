@@ -2162,7 +2162,7 @@ let LP_KW_T = null;                                  /* 「找词」输入的防
 let LP_COMPOSING = false;                             /* 拼音候选阶段：不重画，否则选字会退回拼音 */
 const QAI_KEY = 'qbank.qsearch.ai.v1';
 const QAI_SCOPES = [['all', '全部'], ['stem', '题干'], ['options', '选项'], ['explain', '解析']];
-const QAI = { on: false, scope: 'all', cache: new Map(), timer: 0, abort: null, runQ: '', seq: 0 };
+const QAI = { on: false, scope: 'all', cache: new Map(), timer: 0, abort: null, runQ: '', seq: 0, simAll: false };
 try {
   const qaiSt = (typeof readLS === 'function') ? readLS(QAI_KEY, {}) : null;
   QAI.on = !!(qaiSt && qaiSt.on);
@@ -2219,7 +2219,7 @@ function splitKw(kw) {
 }
 function hayOf(k, q, b) {
   /* 题库名 + 考点标签也进命中范围：以前只有题干/选项/解析，搜「内科」「心衰标签」时
-     普通搜索找不到、只有 AI 模糊能沾到边（用户反馈命中范围不该 AI 独有） */
+     普通搜索找不到、只有相似度能沾到边（用户反馈命中范围不该某一档独有） */
   return (q.stem + ' ' + (q.group || '') + ' ' + (q.options || []).join(' ') + ' ' + explainOf(k, q) + ' ' + ((b && b.title) || '') + ' ' + tagListOf(k).join(' ')).toLowerCase();
 }
 /* 这一行为什么会命中：题干里没有关键词时，告诉用户是「选项 / 解析 / 题库名」命中的
@@ -2274,7 +2274,7 @@ function collect(mode, kw, scope) {
   return out;
 }
 
-/* ---------- 错题 / 收藏 / 搜索页的 AI 模糊（默认关） ----------
+/* ---------- 错题 / 收藏 / 搜索页的相似度匹配（默认关） ----------
    不把整库题目发给模型：只让 AI 把用户描述扩成同义词 / 相关考点词，
    再在本地题目里做包含匹配。省 token，也不传题目内容。 */
 function qaiSave() {
@@ -2292,11 +2292,11 @@ function qaiCurrentQ() {
   return '';
 }
 function qaiSchedule(q, delay) {
+  /* 相似度是本地同步算的（在 render 里），这里不再发任何网络请求 */
   clearTimeout(QAI.timer); QAI.timer = 0;
   q = String(q || '').trim();
-  if (!QAI.on || q.length < 2) { qaiAbort(); return; }
-  if (QAI.runQ && QAI.runQ !== q) qaiAbort();
-  QAI.timer = setTimeout(function () { QAI.timer = 0; qaiExpand(q); }, delay == null ? 900 : delay);
+  if (!QAI.on || q.length < 2) return;
+  try { if (q === qaiCurrentQ().trim()) qaiApply(); } catch (e) {}
 }
 function qaiParse(text, q) {
   var s = String(text || '').trim();
@@ -2319,22 +2319,72 @@ function qaiParse(text, q) {
   arr.forEach(function (x) { add(typeof x === 'string' ? x : ((x && (x.term || x.text || x.word)) || '')); });
   return out.slice(0, 12);
 }
-function qaiMatch(items, terms, limit) {
-  var low = [], seen = {};
-  (terms || []).forEach(function (t) {
-    t = String(t || '').toLowerCase();
-    if (t.length < 2 || seen[t]) return;
-    seen[t] = 1; low.push(t);
-  });
-  if (!low.length) return [];
+/* 相似度命中（取代原来的 AI 扩展词）：按 QSIM.score 打分，≥0.55 算命中，越像排越前 */
+function qaiMatch(items, kw, limit) {
+  var q = String(kw || '').trim();
+  if (q.length < 2 || !window.QSIM) return [];
   var hits = [];
   (items || []).forEach(function (it) {
-    var hay = qaiHay(it, QAI.scope), n = 0;
-    for (var i = 0; i < low.length; i++) if (hay.indexOf(low[i]) >= 0) n++;
-    if (n) hits.push({ it: it, n: n });
+    var s = QSIM.score(q, qaiHay(it, QAI.scope));
+    if (s >= 0.55) hits.push({ it: it, s: s });
   });
-  hits.sort(function (a, b) { return b.n - a.n || String(a.it.bank.title).localeCompare(String(b.it.bank.title), 'zh'); });
+  hits.sort(function (a, b) { return b.s - a.s || String(a.it.bank.title).localeCompare(String(b.it.bank.title), 'zh'); });
   return hits.slice(0, limit || 120).map(function (x) { return x.it; });
+}
+/* 相似题折叠：把「题干 + 选项几乎一样」的题只留排在最前的一道（搜索 / 错题 / 收藏的搜结果里用）。
+   复用 app.js 的 dedupPlan：先剥掉「19、」「〔内科课后第4组原第17题〕」这类前缀再比，
+   数字 / 正负号 / 否定词 / 单双 / M·N 这些关键符号不同的不算同一道题。 */
+/* 这道题做过没有（有作答记录就算做过）：重复题里优先留做过的，记录 / 错题 / 收藏不会「凭空消失」 */
+function qsimDone(it) {
+  try {
+    var a = (typeof ANS !== 'undefined' && ANS) ? ANS[it && it.k] : null;
+    return !!(a && ((a.tries || 0) > 0 || (a.wrong || 0) > 0));
+  } catch (e0) { return false; }
+}
+function qsimCollapse(items) {
+  var arr = items || [];
+  if (arr.length < 2 || typeof dedupGroups !== 'function') return { list: arr, hidden: 0 };
+  var tq = arr.map(function (it) {
+    var q = (it && it.q) || {};
+    return { stem: q.stem || q.title || '', options: q.options || q.opts || [] };
+  });
+  var gs = [];
+  try { gs = dedupGroups(tq) || []; } catch (e1) { gs = []; }
+  if (!gs.length) return { list: arr, hidden: 0 };
+  var drop = new Set();
+  for (var gi = 0; gi < gs.length; gi++) {
+    var g = gs[gi], keep = g[0], did = false;
+    for (var k = 0; k < g.length; k++) {
+      if (qsimDone(arr[g[k]])) { keep = g[k]; did = true; break; }   /* 优先留做过的 */
+    }
+    if (!did) keep = g[0];
+    for (var k2 = 0; k2 < g.length; k2++) if (g[k2] !== keep) drop.add(g[k2]);
+  }
+  var out = [];
+  for (var i = 0; i < arr.length; i++) if (!drop.has(i)) out.push(arr[i]);
+  return { list: out, hidden: arr.length - out.length };
+}
+function qsimApply(items, active) {
+  var arr = items || [];
+  if (!active || arr.length < 2) return { list: arr, hidden: 0 };
+  var c = { list: arr, hidden: 0 };
+  try { c = qsimCollapse(arr); } catch (e1) {}
+  return { list: QAI.simAll ? arr : c.list, hidden: c.hidden };
+}
+function qsimFoldNoteHtml(hidden) {
+  if (!hidden) return '';
+  if (QAI.simAll) {
+    return '<div class="qsim-fold">相似题都显示出来了（其中 <b>' + hidden + '</b> 道和排前的题几乎一样）'
+      + '<button type="button" class="btn tiny" data-qsim="1">隐藏相似题</button></div>';
+  }
+  return '<div class="qsim-fold">已隐藏 <b>' + hidden + '</b> 道相似题（题干 + 选项几乎一样，只留排最前的那道）'
+    + '<button type="button" class="btn tiny" data-qsim="1">显示全部</button></div>';
+}
+function qsimBindFold(host) {
+  if (!host) return;
+  host.querySelectorAll('[data-qsim]').forEach(function (b) {
+    b.onclick = function () { QAI.simAll = !QAI.simAll; render(); };
+  });
 }
 function qaiHay(it, scope) {
   const q = it.q, k = it.k;
@@ -2382,32 +2432,12 @@ function qaiPickTerm(term) {
 function qaiNoteHtml(q, hitCount) {
   q = String(q || '').trim();
   if (!QAI.on || q.length < 2) return '';
-  var c = qaiCached(q), inner;
-  if (c && c.error) {
-    var msg = String(c.error.msg || '出错').slice(0, 80);
-    inner = '<span class="ai-qico">✨</span><b>AI 模糊</b>'
-      + '<span class="ai-qerr">没成功：' + esc(msg) + '</span>'
-      + '<button type="button" class="btn tiny" id="aiQRetry">重试</button>';
-  } else if (c && c.terms && c.terms.length) {
-    inner = '<span class="ai-qico">✨</span><b>AI 扩展</b>'
-      + '<span class="ai-qterms">' + c.terms.map(function (t) { return '<button type="button" class="ai-term" data-qterm="' + esc(t) + '" title="用这个词搜">' + esc(t) + '</button>'; }).join('') + '</span>'
-      + '<span class="ai-qhint">' + (hitCount ? '命中 ' + hitCount + ' 题' : '没命中') + '</span>';
-  } else if (c && c.terms) {
-    inner = '<span class="ai-qico">✨</span><b>AI 模糊</b><span class="ai-qhint">没扩展出词；换个说法再按回车</span>';
-  } else if (QAI.runQ === q) {
-    inner = '<span class="ai-qico">✨</span><b>AI 模糊</b><span class="ai-qhint">正在扩展检索词…</span>';
-  } else {
-    inner = '<span class="ai-qico">✨</span><b>AI 模糊</b><span class="ai-qhint">输入后按回车，AI 再扩展检索词（只发关键词，不传题目）</span>';
-  }
+  var inner = '<span class="ai-qico">✨</span><b>相似度搜索</b>'
+    + '<span class="ai-qhint">' + (hitCount ? '更接近的 ' + hitCount + ' 题排在最前（其余结果照列）' : '没有相似度够高的题目，换个说法或放宽范围') + '</span>';
   return '<div class="ai-qnote">' + inner + '</div>';
 }
 function qaiEmptyText(q) {
-  var c = qaiCached(q);
-  if (c && c.error) return 'AI 没成功，本地也没找到。可以点上面的「重试」。';
-  if (c && c.terms && c.terms.length) return 'AI 扩展后也没找到，试试写科目 / 症状 / 检查 / 药名。';
-  if (c && c.terms && !c.terms.length) return 'AI 没扩展出词；换个说法再按回车。';
-  if (QAI.runQ === q) return '本地没找到，AI 正在扩展检索词…';
-  return '本地没找到。按回车，让 AI 按描述再找一遍。';
+  return '按相似度也没找到。换个说法，或者把范围放宽到「全部」。';
 }
 function qaiBindNote(host, q) {
   if (!host) return;
@@ -2417,17 +2447,12 @@ function qaiBindNote(host, q) {
     b.onclick = function (e) { e.preventDefault(); qaiPickTerm(b.getAttribute('data-qterm')); };
   });
 }
-/* 题库管理页的「库内搜索」也可以开 AI 模糊（第 17 条），但全站开关可能是关的，
+/* 题库管理页的「库内搜索」也可以开相似度匹配（第 17 条），但全站开关可能是关的，
    所以这里导出两个小口子：读已扩展的词 / 主动扩展一次 */
-window.qaiTerms = function (kw) {
-  var c = QAI.cache.get(String(kw == null ? '' : kw).trim());
-  return (c && c.terms) || [];
-};
-window.qaiExpandAny = function (kw) {
-  var was = QAI.on;
-  QAI.on = true;
-  try { qaiExpand(kw); } catch (e) {} finally { QAI.on = was; }
-};
+window.qaiTerms = function () { return []; };
+window.qaiExpandAny = function () { return []; };
+/* 其他搜索框（题库管理、侧栏、题库选择器等）要用的相似度打分 */
+window.qaiSimHit = function (q, text, thr) { return !!(window.QSIM && QSIM.hit(q, text, thr)); };
 function qaiApply() {
   if (document.getElementById('lkw')) {
     var st = LP[QAI_LIST_MODE] || LP.wrong;
@@ -2437,56 +2462,20 @@ function qaiApply() {
     paintSearch();
   }
 }
-async function qaiExpand(q) {
-  q = String(q || '').trim();
-  if (!QAI.on || q.length < 2) return;
-  var c = qaiCached(q);
-  if (c) { if (q === qaiCurrentQ().trim()) qaiApply(); return; }
-  if (QAI.runQ === q) return;
-  var seq = ++QAI.seq;
-  if (QAI.abort) { try { QAI.abort.abort(); } catch (e) {} }
-  var ctl = ('AbortController' in window) ? new AbortController() : null;
-  QAI.abort = ctl; QAI.runQ = q;
-  if (q === qaiCurrentQ().trim()) qaiApply();       /* 先把「正在扩展」画出来 */
-  var timedOut = false;
-  var timer = setTimeout(function () { timedOut = true; if (ctl) { try { ctl.abort(); } catch (e) {} } }, 15000);
-  var sys = '你是医学刷题站的检索助手。用户想在自己的题里找一道题，但不记得原题关键词。'
-    + '把用户描述扩展成最多 10 个检索词（同义词、缩写、相关考点 / 药物 / 检查），用于在本站题目文本里做包含匹配。'
-    + '每个词 1–12 个字；不要整句；不要解释；只输出一行 JSON：{"terms":["...","..."]}。';
-  var user = '用户描述：\n"""' + q.slice(0, 300) + '"""';
-  try {
-    if (typeof aiChat !== 'function') throw new Error('AI 模块没加载');
-    var txt = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }],
-      null, ctl ? ctl.signal : null, { stream: false, temp: 0.2, maxTokens: 500 });
-    if (seq !== QAI.seq) return;
-    var terms = qaiParse(txt, q);
-    QAI.cache.set(q, { terms: terms, ts: Date.now() });
-    if (q === qaiCurrentQ().trim()) qaiApply();
-  } catch (e) {
-    if (seq !== QAI.seq) return;
-    if (e && e.name === 'AbortError' && !timedOut) return;
-    var info;
-    if (e && e.name === 'AbortError' && timedOut) info = { msg: 'AI 15 秒没返回', hint: '模型服务可能太慢；可以换个小模型，或稍后点重试。' };
-    else info = (typeof aiErrInfo === 'function') ? aiErrInfo(e) : { msg: (e && e.message) || '出错', hint: '' };
-    QAI.cache.set(q, { error: info, ts: Date.now() });
-    if (q === qaiCurrentQ().trim()) qaiApply();
-  } finally {
-    clearTimeout(timer);
-    if (QAI.runQ === q) QAI.runQ = '';
-    if (QAI.abort === ctl) QAI.abort = null;
-  }
+function qaiExpand(q) {
+  /* 不再调用模型；相似度匹配在 render 时同步完成 */
 }
 function qaiBtnHtml(id) {
   return '<button type="button" class="btn qai-btn' + (QAI.on ? ' primary on' : '') + '" id="' + id + '" aria-pressed="' + (QAI.on ? 'true' : 'false') + '" title="'
-    + (QAI.on ? 'AI 模糊已开 · 输入后按回车才发请求，再点关闭' : 'AI 模糊搜索：默认关；按回车才把关键词发给 AI 扩展，不传题目内容') + '">'
-    + '<span aria-hidden="true">✨</span> AI 模糊</button>';
+    + (QAI.on ? '相似度搜索已开 · 按字面相似度排，点一下关' : '相似度搜索：打开后按字面相似度匹配，不扩展词、不调用 AI') + '">'
+    + '<span aria-hidden="true">✨</span> 相似度</button>';
 }
 function qaiPaintBtn() {
   document.querySelectorAll('.qai-btn').forEach(function (b) {
     b.classList.toggle('primary', QAI.on);
     b.classList.toggle('on', QAI.on);
     b.setAttribute('aria-pressed', QAI.on ? 'true' : 'false');
-    b.title = QAI.on ? 'AI 模糊已开 · 输入后按回车才发请求，再点关闭' : 'AI 模糊搜索：默认关；按回车才把关键词发给 AI 扩展，不传题目内容';
+    b.title = QAI.on ? '相似度搜索已开 · 按字面相似度排，点一下关' : '相似度搜索：打开后按字面相似度匹配，不扩展词、不调用 AI';
   });
 }
 function qaiSetOn(on) {
@@ -2501,8 +2490,8 @@ function qaiToggleList() {
   qaiSetOn(!QAI.on);
   QAI_FOCUS = { pos: String(st.kw || '').length, t: Date.now() };
   render();
-  if (QAI.on) toast('AI 模糊已开：输入后按回车，才把关键词发给 AI（不传题目）', 2400);
-  else toast('AI 模糊已关', 1400);
+  if (QAI.on) toast('相似度搜索已开：按字面相似度匹配，不扩展词、不调用 AI', 2400);
+  else toast('相似度搜索已关', 1400);
   setTimeout(function () {
     var el = $('lkw');
     if (el && (!document.activeElement || document.activeElement === document.body)) {
@@ -2515,8 +2504,8 @@ function qaiToggleSearch() {
   paintSearch();
   var el = $('sq');
   try { if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } catch (e) {}
-  if (QAI.on) toast('AI 模糊已开：输入后按回车，才把关键词发给 AI（不传题目）', 2400);
-  else toast('AI 模糊已关', 1400);
+  if (QAI.on) toast('相似度搜索已开：按字面相似度匹配，不扩展词、不调用 AI', 2400);
+  else toast('相似度搜索已关', 1400);
 }
 
   /* ── #248：重点题（点 ↑ 加权，按权重自动重排）── */
@@ -2597,9 +2586,7 @@ function renderList(mode) {
     return kwTerms.every(w => h.indexOf(w) >= 0);
   });
   const kwQ = String(st.kw || '').trim();
-  const aiCache = (QAI.on && kwQ.length >= 2) ? qaiCached(kwQ) : null;
-  const aiTerms = (aiCache && aiCache.terms) || [];
-  const aiHits = aiTerms.length ? qaiMatch(baseShown, aiTerms, 120) : [];
+  const aiHits = (QAI.on && kwQ.length >= 2) ? qaiMatch(baseShown, kwQ, 120) : [];
   const aiKeys = new Set(aiHits.map(it => it.k));
   HL_KW = st.kw || '';
   const S = SORTS[st.sort] || SORTS.wrong;
@@ -2611,6 +2598,9 @@ function renderList(mode) {
   } else {
     shown = localShown.slice().sort(cmp);
   }
+  const foldL = qsimApply(shown, QAI.on || !!kwQ);
+  const simHiddenL = foldL.hidden;
+  shown = foldL.list;
   st.shown = shown;
   if (isWrong) wfpSave(st);                            /* web315：筛选/排序记在本机 */
 
@@ -2629,7 +2619,7 @@ function renderList(mode) {
   const selN = shown.filter(it => st.sel.has(it.k)).length;
   const selKeys = shown.filter(it => st.sel.has(it.k)).map(it => it.k);
 
-  /* ⑧ 题库筛选：换成可搜索 + AI 模糊的选择器（题目多的站点 chip 装不下） */
+  /* ⑧ 题库筛选：换成可搜索 + 相似度匹配的选择器（题目多的站点 chip 装不下） */
   const bankChips = `<div class="tools" style="margin-top:2px"><span class="tl">题库</span>`
     + ((typeof bankPickerHtml === 'function')
       ? bankPickerHtml('listBank', st.bank || 'all', { all: true, allLabel: '全部题库 ' + items.length })
@@ -2687,7 +2677,7 @@ function renderList(mode) {
         <span class="tl">标签</span>
         <input type="text" id="tagFind" class="num" list="tagFindList" style="min-width:160px;flex:1 1 160px" placeholder="输入标签查找，回车选定" value="${esc(st.tag || '')}">
         <datalist id="tagFindList">${tagNames.map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
-        <button class="btn tiny" id="tagFindAi" title="AI 模糊：用口语描述标签，AI 从词表里挑最接近的">✨ AI 模糊</button>
+        <button class="btn tiny" id="tagFindAi" title="相似度：用口语描述标签，按字面相似度从词表里挑最接近的">✨ 相似度</button>
         ${st.tag ? '<button class="btn tiny" id="tagFindClear">清除</button>' : ''}
       </div>` : ''}
 
@@ -2699,6 +2689,7 @@ function renderList(mode) {
       </div>
       ${qaiScopeHtml()}
       ${QAI.on && kwQ.length >= 2 ? `<div class="tools" id="lkwAiRow">${qaiNoteHtml(kwQ, aiHits.length)}</div>` : ''}
+      ${qsimFoldNoteHtml(simHiddenL)}
 
       <details class="fold adv" id="listAdv">
         <summary>排序与筛选 · <b>${(SORTS[st.sort] || SORTS.wrong).label} ${ARROW(st.dir)}</b>${isWrong && (st.minWrong || st.onlyOpen || st.onlyDue || st.leech) ? ' · 已加条件' : ''}</summary>
@@ -2791,6 +2782,7 @@ function renderList(mode) {
   `;
   HL_KW = '';                     /* web612：高亮只在本页拼串时用，画完就清，别泄到别的页 */
 
+  qsimBindFold($('view'));
   staggerList($('view'));
 
   /* 事件 */
@@ -2824,17 +2816,17 @@ function renderList(mode) {
       if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') { e.preventDefault(); applyTag(); }
     });
-    /* 第 7 条：标签搜索的 AI 模糊。描述 → AI 从考点词表里挑最接近的 */
+    /* 第 7 条：标签搜索的相似度匹配。描述 → 按字面相似度从考点词表里挑最接近的 */
     on('tagFindAi', () => {
       const txt = String((tagFind.value || '')).trim();
       if (txt.length < 2) { if (typeof toast === 'function') toast('先写一句描述，比如「和心脏有关的」', 2200); tagFind.focus(); return; }
-      if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('AI 模块没加载', 1800, 'bad'); return; }
-      if (typeof toast === 'function') toast('问 AI 中…', 1200);
+      if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('相似度模块没加载', 1800, 'bad'); return; }
+      if (typeof toast === 'function') toast('按相似度找标签…', 900);
       TAGS.aiPickTags(txt, tagNames, picks => {
-        if (!picks || !picks.length) { if (typeof toast === 'function') toast('AI 没找到接近的标签', 2200); return; }
+        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没有相似度够高的标签，换个说法试试', 2200); return; }
         st.tag = picks[0];
         render();
-        if (typeof toast === 'function') toast('AI 选：' + picks.join(' / '), 2600, 'ok');
+        if (typeof toast === 'function') toast('相似度选：' + picks.join(' / '), 2600, 'ok');
       });
     });
   }
@@ -3211,7 +3203,7 @@ function itemHtml(it, mode, aiHit) {
       <input type="checkbox" class="wsel" ${sel ? 'checked' : ''} title="勾选后可批量操作">
       <span class="wno">${qLabel(it)}</span>
       <span class="tag g">${esc(it.bank.title)}</span>
-      ${aiHit ? '<span class="mini-tag ai" title="AI 把描述扩展成同义词后命中的">AI 模糊</span>' : ''}
+      ${aiHit ? '<span class="mini-tag ai" title="按字面相似度命中的">相似度</span>' : ''}
       ${where ? `<span class="mini-tag hit" title="关键词不在题干里，是在这里命中的">命中：${esc(where)}</span>` : ''}
       ${hasFix(k) ? '<span class="mini-tag" title="答案是你手动改过的，只在本机生效">答案已修正</span>' : ''}
       ${mode === 'wrong'
@@ -3245,6 +3237,7 @@ function itemHtml(it, mode, aiHit) {
         <button class="btn" data-act="ai" title="让 AI 写解析（可以带上本地知识库的资料）">AI 解析</button>
         <button class="btn" data-act="variant" title="让 AI 照这道题出几道同考点的新题（变式题），并跟库里相似的老题对比">变式题</button>
         ${(mode === 'wrong' || mode === 'due') ? `<button class="btn" data-act="kick" title="只把「错题 / 待复习」标记去掉，作答次数、收藏、自定义解析都留着（5 秒内可撤销）">✗ 剔除错题</button>` : ''}
+        <button class="btn" data-act="sim" title="不用进题库，直接在这里打开这道题的相似题（同一个阅读面板）">相似题</button>
         <button class="btn" data-act="link">去题库里做这道题</button>
       </div>
       <div class="note-host"></div>
@@ -3309,6 +3302,14 @@ function bindItem(node, mode, it) {
       if (typeof fn !== 'function') { toast((act === 'ai' ? 'AI 模块' : '变式题模块') + '没加载'); return; }
       const h = itemHost(node, st, k, cls);
       if (h) fn(h, k, it.q);
+    }
+    else if (act === 'sim') {
+      if (!window.SIMQ || !window.SIMQ.openFor) { toast('相似题模块没加载'); return; }
+      var sb = it.bank || null;
+      if (!sb) { try { sb = allBanks().find(function (x) { return !x.paper && k.indexOf(x.id + '#') === 0; }); } catch (eS) {} }
+      if (!sb) { toast('找不到这道题的题库'); return; }
+      var sqid = (it.q && it.q.id != null) ? it.q.id : (k.indexOf(sb.id + '#') === 0 ? k.slice(sb.id.length + 1) : '');
+      try { window.SIMQ.openFor(sb.id, sqid, it.q); } catch (eS2) { toast('打不开相似题：' + (eS2 && eS2.message || eS2)); }
     }
     else if (act === 'link') {
       const b = allBanks().find(x => !x.paper && k.indexOf(x.id + '#') === 0);
@@ -3524,7 +3525,7 @@ function renderSearch() {
             <span class="tl">标签</span>
             <input type="text" id="sqTag" class="num" list="sqTagList" style="min-width:160px;flex:1 1 160px" placeholder="输入标签查找，回车选定" value="${esc(st.tag || '')}">
             <datalist id="sqTagList">${tagVocabOptions(true)}</datalist>
-            <button class="btn tiny" id="sqTagAi" title="AI 模糊：用口语描述标签，AI 从词表里挑最接近的">✨ AI 模糊</button>
+            <button class="btn tiny" id="sqTagAi" title="相似度：用口语描述标签，按字面相似度从词表里挑最接近的">✨ 相似度</button>
             <button class="btn tiny" id="sqTagClear" style="display:${st.tag ? '' : 'none'}">清除</button>
           </div>
           <div class="chips-inline" style="margin-top:6px"><span class="tl" style="align-self:center">题型</span>
@@ -3610,21 +3611,21 @@ function renderSearch() {
       const el2 = $('sqTag'); if (el2) el2.focus();
       paintSearch();
     });
-    /* 第 7 条：搜索页标签 AI 模糊 */
+    /* 第 7 条：搜索页标签相似度匹配 */
     on('sqTagAi', () => {
       const inp = $('sqTag');
       const txt = String((inp && inp.value) || '').trim();
       if (txt.length < 2) { if (typeof toast === 'function') toast('先写一句描述，比如「心脏相关的」', 2200); if (inp) inp.focus(); return; }
-      if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('AI 模块没加载', 1800, 'bad'); return; }
+      if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('相似度模块没加载', 1800, 'bad'); return; }
       const pool = (typeof TAGS.all === 'function') ? TAGS.all() : [];
-      if (typeof toast === 'function') toast('问 AI 中…', 1200);
+      if (typeof toast === 'function') toast('按相似度找标签…', 900);
       TAGS.aiPickTags(txt, pool, picks => {
-        if (!picks || !picks.length) { if (typeof toast === 'function') toast('AI 没找到接近的标签', 2200); return; }
+        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没有相似度够高的标签，换个说法试试', 2200); return; }
         st.tag = picks[0];
         const e2 = $('sqTag'); if (e2) e2.value = picks[0];
         const c2 = $('sqTagClear'); if (c2) c2.style.display = '';
         paintSearch(true);
-        if (typeof toast === 'function') toast('AI 选：' + picks.join(' / '), 2600, 'ok');
+        if (typeof toast === 'function') toast('相似度选：' + picks.join(' / '), 2600, 'ok');
       });
     });
     setTimeout(() => { try { el.focus(); } catch (e) {} }, 40);
@@ -3650,9 +3651,9 @@ function paintSearch(anim) {
   /* 第 16 条：搜索支持按题库筛选（st.bank 早就存在 mkState 里，但一直没用上） */
   const bankOK = it => !st.bank || st.bank === 'all' || (it.bank && it.bank.id === st.bank);
   let local = kw ? collect('all', kw, QAI.scope || 'all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK) : [];
-  const aiCache = (QAI.on && kw.length >= 2) ? qaiCached(kw) : null;
-  const aiTerms = (aiCache && aiCache.terms) || [];
-  const aiHits = aiTerms.length ? qaiMatch(collect('all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK), aiTerms, 120) : [];
+  const aiHits = (QAI.on && kw.length >= 2)
+    ? qaiMatch(collect('all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK), kw, 120)
+    : [];
   const aiKeys = new Set(aiHits.map(it => it.k));
   let items = [];
   if (kw) {
@@ -3668,7 +3669,9 @@ function paintSearch(anim) {
   if (st.base) filterBits.push('基本「' + st.base + '」');
   if (st.tf) filterBits.push('题型 ' + st.tf);
   const filterLabel = filterBits.join(' · ');
-  const shown = items.slice(0, 300);
+  const foldS = qsimApply(items.slice(0, 300), QAI.on || !!kw);
+  const simHiddenS = foldS.hidden;
+  const shown = foldS.list;
   st.shown = shown;
 
   const scopes = [['all', '全部'], ['wrong', '错题'], ['fav', '收藏'], ['due', '待复习'], ['undone', '没做过的']];
@@ -3689,9 +3692,11 @@ function paintSearch(anim) {
         ${shown.length ? '<button class="btn primary" id="sPaper">组成套卷做一遍</button>' : ''}
       </div>
     </div>
+    ${qsimFoldNoteHtml(simHiddenS)}
     ${shown.length ? shown.map(it => itemHtml(it, 'search', aiKeys.has(it.k))).join('')
       : (kw ? '<div class="card"><div class="empty">' + (QAI.on ? qaiEmptyText(kw) : '没搜到。换个关键词，或者把范围放宽到「全部」。') + '</div></div>'
         : (filterLabel ? '<div class="card"><div class="empty">' + esc(filterLabel) + ' 下还没有题目。换个标签 / 基本标签，或者输入关键词再搜。</div></div>' : ''))}`;
+  qsimBindFold(host);
   HL_KW = '';
   paintHist();
   saveLast();

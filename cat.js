@@ -651,7 +651,7 @@
       + '</div></div>';
   }
 
-  /* ---------- AI 模糊找题库（默认关） ----------
+  /* ---------- 相似度找题库（默认关） ----------
      只把题库名称 / 副标题 / 目录 / 题数发给当前 AI 服务，不发题干。
      返回最多 6 个 id，校验 id 必须真的存在，防止模型编造。 */
   function aiActive() { return AI_STATE.on && String(QUERY || '').trim().length >= 2; }
@@ -711,8 +711,8 @@
     var box = document.getElementById('aiFuzzyBox');
     if (!box) return;
     box.classList.remove('idle');
-    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ AI 模糊匹配</span>'
-      + '<span class="small muted">正在按「' + E(q) + '」找题库…</span></div>'
+    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ 相似度匹配</span>'
+      + '<span class="small muted">正在按「' + E(q) + '」算相似度…</span></div>'
       + '<div class="card ai-fuzzy-card"><span class="ai-spin" aria-hidden="true">✦</span> 问 AI 中，通常几秒；不想等可以继续改关键词。</div>';
   }
   function aiBindRows(box) {
@@ -736,11 +736,11 @@
     if (!box) return;
     box.classList.remove('idle');
     var ms = (data && data.matches) || [];
-    var head = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ AI 模糊匹配</span>'
+    var head = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ 相似度匹配</span>'
       + '<span class="small muted">' + (ms.length ? ms.length + ' 个可能 · 点一下开始' : '没找到相近的题库') + '</span></div>';
     if (!ms.length) {
       box.innerHTML = head
-        + '<div class="card ai-fuzzy-card small muted">AI 觉得这些都不太像。试试写科目 / 考点 / 题库特征，比如「呼吸系统 想刷题的那个」。</div>';
+        + '<div class="card ai-fuzzy-card small muted">没有相似度够高的题库。试试写科目 / 考点 / 题库名的一部分，比如「呼吸系统」。</div>';
       return;
     }
     var rows = ms.map(function (m) {
@@ -754,7 +754,7 @@
         + '<div class="ai-hit-name">' + E(b.title)
         + ' <span class="pill ' + (b.source === 'local' ? 'local' : '') + '">' + (b.source === 'local' ? '自建' : '内置') + '</span></div>'
         + '<div class="ai-hit-meta">' + (path ? E(path) + ' · ' : '') + b.questions.length + ' 题 · 已答 ' + st.done + ' · 正确率 ' + st.acc + '%</div>'
-        + (m.reason ? '<div class="ai-hit-why">AI：' + E(m.reason) + '</div>' : '')
+        + (m.reason ? '<div class="ai-hit-why">相似度：' + E(m.reason) + '</div>' : '')
         + '</div>'
         + '<button type="button" class="btn tiny primary ai-hit-go">开始</button>'
         + '</div>';
@@ -770,75 +770,34 @@
     info = info || { msg: '出错', hint: '' };
     var msg = String(info.msg || '出错').slice(0, 180);
     var hint = String(info.hint || '').slice(0, 300);
-    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ AI 模糊匹配</span>'
+    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ 相似度匹配</span>'
       + '<span class="small muted">没成功</span></div>'
-      + '<div class="card ai-fuzzy-card"><div><b>AI 查找失败：</b>' + E(msg) + '</div>'
+      + '<div class="card ai-fuzzy-card"><div><b>相似度查找失败：</b>' + E(msg) + '</div>'
       + (hint ? '<div class="small muted" style="margin-top:4px">' + E(hint) + '</div>' : '')
       + '<div class="tools" style="margin-top:8px"><button type="button" class="btn tiny" id="aiRetry">重试</button>'
-      + '<a class="btn tiny" href="#/kb">去 AI 设置</a></div></div>';
+      + '<span class="small muted">相似度是本地算的，跟 AI 设置无关</span></div></div>';
     var retry = box.querySelector('#aiRetry');
     if (retry) retry.onclick = function () { delete AI_CACHE[q]; aiSchedule(q, 0); };
   }
+  /* 相似度找题库：只按题库名 / 副标题 / 目录路径与查询的字面相似度排（不调用 AI、不扩展词） */
   async function aiRun(q) {
     q = String(q || '').trim();
     if (!aiActive() || q.length < 2) return;
-    if (AI_RUN_Q === q) return;
-    var sig = aiSignature();
-    if (sig !== AI_SIG) { AI_SIG = sig; AI_CACHE = {}; }
-    if (AI_CACHE[q]) {
-      if (AI_CACHE[q].error) aiPaintError(q, AI_CACHE[q].error); else aiPaintMatches(q, AI_CACHE[q]);
-      return;
-    }
     var cat = aiCatalog();
     if (!cat.total) { aiPaintError(q, { msg: '还没有题库', hint: '先新建 / 导入一个题库，再来找。' }); return; }
-    var box = document.getElementById('aiFuzzyBox');
-    if (!box) return;
-    var seq = ++AI_SEQ;
-    if (AI_ABORT) { try { AI_ABORT.abort(); } catch (e) {} }
-    var ctl = ('AbortController' in window) ? new AbortController() : null;
-    AI_ABORT = ctl; AI_RUN_Q = q;
-    aiPaintLoading(q);
-    var timedOut = false;
-    var timer = setTimeout(function () { timedOut = true; if (ctl) { try { ctl.abort(); } catch (e) {} } }, 20000);
-    var sys = '你是题库检索助手。用户会描述自己想找的题库（可能记不清名字）。根据题库清单，找出最多 6 个最可能的题库。'
-      + '只能使用清单里出现的 id，不要编造；没有相关结果就返回空数组。只输出一行 JSON，不要 markdown，不要解释。';
-    var user = '用户描述：\n"""' + q.slice(0, 300) + '"""\n\n题库清单（id | 名称 | 目录 | 题数）：\n'
-      + cat.text
-      + (cat.truncated ? '\n（清单太长，只列了前 ' + cat.text.split('\n').length + ' 个）' : '')
-      + '\n\n输出格式：{"matches":[{"id":"清单里的id","reason":"不超过20字"}]}';
-    try {
-      if (typeof aiChat !== 'function') throw new Error('AI 模块没加载');
-      var txt = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }],
-        null, ctl ? ctl.signal : null, { stream: false, temp: 0, maxTokens: 700 });
-      if (seq !== AI_SEQ || q !== String(QUERY || '').trim()) return;
-      if (aiSignature() !== sig) return;
-      var matches = [], seen = {};
-      aiParse(txt).forEach(function (m) {
-        var b = cat.byId[String(m.id)];
-        if (!b || seen[b.id]) return;
-        seen[b.id] = 1;
-        matches.push({ bank: b, reason: m.reason });
-      });
-      matches = matches.slice(0, 6);
-      AI_CACHE[q] = { matches: matches, ts: Date.now() };
-      aiPaintMatches(q, AI_CACHE[q]);
-    } catch (e) {
-      if (seq !== AI_SEQ) return;
-      if (e && e.name === 'AbortError' && !timedOut) return;
-      if (e && e.name === 'AbortError' && timedOut) {
-        var to = { msg: 'AI 20 秒没返回', hint: '模型服务可能太慢；可以换个小模型，或稍后再点重试。' };
-        AI_CACHE[q] = { error: to, ts: Date.now() };
-        aiPaintError(q, to);
-        return;
-      }
-      var info = (typeof aiErrInfo === 'function') ? aiErrInfo(e) : { msg: (e && e.message) || '出错', hint: '' };
-      AI_CACHE[q] = { error: info, ts: Date.now() };
-      aiPaintError(q, info);
-    } finally {
-      clearTimeout(timer);
-      if (AI_RUN_Q === q) AI_RUN_Q = '';
-      if (AI_ABORT === ctl) AI_ABORT = null;
-    }
+    if (!window.QSIM) { aiPaintError(q, { msg: '相似度模块没加载', hint: '刷新一下页面再试。' }); return; }
+    var scored = [];
+    bankList().forEach(function (b) {
+      if (!b || !b.id || b.paper) return;
+      var path = pathOf(b.cat || null).map(TITLE).join(' / ');
+      var hay = String(b.title || '') + ' ' + String(b.subtitle || '') + ' ' + path;
+      var sc = QSIM.score(q, hay);
+      if (sc >= 0.45) scored.push({ bank: b, sc: sc, reason: '' });
+    });
+    scored.sort(function (a, b) { return b.sc - a.sc; });
+    var matches = scored.slice(0, 12).map(function (x) { return { bank: x.bank, reason: '' }; });
+    AI_CACHE[q] = { matches: matches, ts: Date.now() };
+    aiPaintMatches(q, AI_CACHE[q]);
   }
   function aiAfterRender() {
     if (!aiActive()) return;
@@ -852,8 +811,8 @@
     if (AI_RUN_Q === q) { aiPaintLoading(q); return; }
     /* 不自动发请求：省 token。只在用户按回车 / 点重试时才真的问 AI。 */
     box.classList.add('idle');
-    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ AI 模糊</span>'
-      + '<span class="small muted">按回车让 AI 找题库（只发名称 / 目录，不传题目）</span></div>';
+    box.innerHTML = '<div class="ai-fuzzy-head"><span class="ai-fuzzy-title">✨ 相似度</span>'
+      + '<span class="small muted">输入关键词后按回车：按题库名 / 目录的字面相似度找</span></div>';
   }
   function aiToggle() {
     AI_STATE.on = !AI_STATE.on;
@@ -864,13 +823,13 @@
     var q = String(QUERY || '').trim();
     repaint();
     if (AI_STATE.on) {
-      T('AI 模糊已开：输入后按回车，才会把题库名称 / 目录发给 AI（不传题目内容）', 2400);
+      T('相似度搜索已开：按题库名 / 目录的字面相似度找，不扩展词、不调用 AI', 2400);
       setTimeout(function () {
         var s = document.getElementById('nbSearch');
         if (s) { try { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } catch (e) {} }
       }, 30);
     } else {
-      T('AI 模糊已关', 1600);
+      T('相似度搜索已关', 1600);
     }
   }
 
@@ -878,8 +837,8 @@
     return '<div class="nb-bar">'
       + '<input id="nbSearch" class="nb-search" type="search" placeholder="搜索目录 / 题库名（也可以用「目录名 题库名」）" value="' + E(QUERY) + '">'
       + '<button type="button" class="btn nb-ai-btn' + (AI_STATE.on ? ' primary on' : '') + '" id="nbAi" aria-pressed="' + (AI_STATE.on ? 'true' : 'false') + '" title="'
-      + (AI_STATE.on ? 'AI 模糊已开 · 输入后按回车才发请求，再点关闭' : 'AI 模糊找题库：默认关；按回车才发送题库名称 / 目录，不发送题目内容') + '">'
-      + '<span aria-hidden="true">✨</span> AI 模糊</button>'
+      + (AI_STATE.on ? '相似度搜索已开 · 点一下关' : '相似度搜索：按题库名 / 目录的字面相似度匹配（不扩展词、不调用 AI）') + '">'
+      + '<span aria-hidden="true">✨</span> 相似度</button>'
       + '</div>';
   }
 
@@ -972,7 +931,25 @@
         + '<div class="vb-line">近 7 天 <b>' + TODAY.weekN + '</b> 题</div>'
         + '</div>'
         + (function () {
-          var pct = totalDone ? Math.round(totalOk / totalDone * 100) : 0;
+          /* 三种正确率口径：直接从作答记录算，跟「学习统计」页(#/stats)完全同一套，避免首页和统计页对不上 */
+var A3 = (function () {
+  var o = { done: 0, ok: 0, tries: 0, wrong: 0, first: 0 };
+  try {
+    Object.keys(ANS).forEach(function (k) {
+      var a = ANS[k];
+      if (!a || a.redo) return;
+      o.done++;
+      if (a.ok) o.ok++;
+      o.tries += (+a.tries || 0);
+      o.wrong += (+a.wrong || 0);
+      if (a.ok && (+a.wrong || 0) === 0 && (+a.tries || 0) <= 1) o.first++;
+    });
+  } catch (e0) {}
+  return o;
+})();
+var pct = A3.done ? Math.round(A3.ok / A3.done * 100) : 0;
+var pctTry = A3.tries ? Math.round((A3.tries - A3.wrong) / A3.tries * 100) : 0;
+var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
           var last7 = hm.cells.slice(-7);
           var maxN = 1;
           last7.forEach(function (c) { if (c.n > maxN) maxN = c.n; });
@@ -991,7 +968,9 @@
             + '<b class="vd-n">' + dueN + '</b><span class="vd-sub">张到期</span></div>'
             + '<div class="vd-t vd-d"><span class="vd-k">连续</span>'
             + '<b class="vd-n">' + TODAY.streak + '</b><span class="vd-sub">天</span></div>'
-            + '</div></a>';
+            + '</div>'
+          + '<div class="vd-accn" title="最近一次：每道题只算最后一次作答（二刷答对会盖掉之前的错）　按次数：错一次扣一次　首答：第一次做就答对的比例">最近一次 <b>' + pct + '%</b> · 按次数 <b>' + pctTry + '%</b> · 首答 <b>' + pctFirst + '%</b></div>'
+          + '</a>';
         })()
         + '<div class="vb-card span2 vb-heat">'
         + '<div class="vb-cap">' + hmLabel + '<span class="vb-cap-n">共 ' + hm.total + ' 题 '
@@ -3517,7 +3496,7 @@
       + '</div>'
       + '<div class="card ql-bar">'
       +   '<input id="qlSearch" class="nb-search" type="search" placeholder="在题干 / 共用题干 / 选项 / 解析里搜（比如某个关键词）" value="' + E(QL.q) + '">'
-      +   '<button class="chip' + (QL.ai ? ' on' : '') + '" id="qlAi" title="AI 模糊：按你的描述扩展检索词，只在本题库内匹配">✨ AI 模糊</button>'
+      +   '<button class="chip' + (QL.ai ? ' on' : '') + '" id="qlAi" title="相似度：按字面相似度在本题库内匹配（不扩展词）">✨ 相似度</button>'
       +   (local
             ? '<button class="btn small" data-ql="selAll">全选（筛出来的）</button>'
               + '<button class="btn small" data-ql="selInv">反选</button>'
@@ -3539,17 +3518,13 @@
         clearTimeout(qlistRender._t);
         qlistRender._t = setTimeout(function () { qlPaint(); }, 200);
       });
-      search.addEventListener('keydown', function (e) { if (e.key === 'Enter') { QL.q = search.value; qlPaint(); if (QL.ai && QL.q.trim().length >= 2 && typeof window.qaiExpandAny === 'function') { window.qaiExpandAny(QL.q.trim()); setTimeout(function () { qlPaint(); }, 400); } } });
+      search.addEventListener('keydown', function (e) { if (e.key === 'Enter') { QL.q = search.value; qlPaint(); } });
     }
     var qlAiBtn = document.getElementById('qlAi');
     if (qlAiBtn) qlAiBtn.onclick = function () {
       QL.ai = !QL.ai;
       qlAiBtn.classList.toggle('on', QL.ai);
       try { writeLS('qbank.ql.ai.v1', QL.ai); } catch (e) {}
-      if (QL.ai && (QL.q || '').trim().length >= 2 && typeof window.qaiExpandAny === 'function') {
-        window.qaiExpandAny(QL.q.trim());
-        setTimeout(function () { qlPaint(); }, 500);
-      }
       qlPaint();
     };
     view.querySelectorAll('[data-ql]').forEach(function (el) {
@@ -3568,22 +3543,23 @@
     var bank = bankOf(QL.bankId);
     if (!bank) return [];
     var needle = (QL.q || '').trim().toLowerCase();
-    /* 第 17 条：库内搜索也能开 AI 模糊——AI 只把描述扩成检索词，仍在本题库文本里做包含匹配 */
-    var terms = (QL.ai && needle.length >= 2 && typeof window.qaiTerms === 'function')
-      ? (window.qaiTerms(needle) || []).map(function (t) { return String(t || '').toLowerCase(); }).filter(Boolean)
-      : [];
+    var sim = !!(QL.ai && needle.length >= 2 && window.QSIM);
+    function qhay(q) {
+      return (String(q.stem || '') + ' ' + String(q.group || '') + ' ' + (q.options || []).join(' ') + ' ' + String(q.explain || '')).toLowerCase();
+    }
     var out = [];
     bank.questions.forEach(function (q, i) {
       if (needle) {
-        var hay = (String(q.stem || '') + ' ' + String(q.group || '') + ' ' + (q.options || []).join(' ') + ' ' + String(q.explain || '')).toLowerCase();
-        if (hay.indexOf(needle) < 0) {
-          var hit = false;
-          for (var ti = 0; ti < terms.length; ti++) { if (hay.indexOf(terms[ti]) >= 0) { hit = true; break; } }
-          if (!hit) return;
-        }
+        var hay = qhay(q);
+        if (sim) { if (!QSIM.hit(needle, hay)) return; }
+        else if (hay.indexOf(needle) < 0) return;
       }
       out.push({ q: q, i: i });
     });
+    if (sim) {
+      /* 越像的排越前；i 仍是题库里的原下标，改题 / 删题不受影响 */
+      out.sort(function (a, b) { return QSIM.score(needle, qhay(b.q)) - QSIM.score(needle, qhay(a.q)); });
+    }
     return out;
   }
   function qlPaint() {
@@ -3730,12 +3706,12 @@
   };
 })();
 
-/* ===== 可搜索 + AI 模糊的题库选择器（第 2 条）=====
+/* ===== 可搜索 + 相似度的题库选择器（第 2 条）=====
    用法：
      host.innerHTML 里放 bankPickerHtml('某个id', 当前值, {all:true, allLabel:'全部题库'})
      渲染完调 bankPickerBind(host, '某个id', function (value, bank) { ... })
    值：'all' 或题库 id；bank 为选中对象（'all' 时为 null）。
-   搜索：题库名 / 副标题 / 分类；打开「AI 模糊」后把关键词交给 AI 扩词（window.qaiExpandAny），命中任一扩展词也算。 */
+   搜索：题库名 / 副标题 / 分类；打开「相似度」后把关键词交给 AI 扩词（window.qaiExpandAny），命中任一扩展词也算。 */
 var BPICK = {};
 /* 这个文件末尾的选择器在 IIFE 之外，拿不到内部的 bE()，这里自带一个转义 */
 function bE(s) {
@@ -3763,12 +3739,12 @@ function bankPickerHtml(id, value, opt) {
     + ' data-bp-all="' + (opt.all ? '1' : '0') + '"'
     + ' data-bp-label="' + bE(opt.allLabel || '全部题库') + '"'
     + ' data-bp-papers="' + (opt.papers ? '1' : '0') + '">'
-    + '<button type="button" class="bpick-btn" data-bp-toggle="1" title="点开可以搜题库名、也可以开 AI 模糊">'
+    + '<button type="button" class="bpick-btn" data-bp-toggle="1" title="点开可以搜题库名、也可以开相似度匹配">'
     + '<span class="bpick-cur">' + bE(bankPickerLabel(cur, opt)) + '</span><i class="bpick-ar">▾</i></button>'
     + '<div class="bpick-pop" hidden>'
     + '<div class="bpick-cap"><span>选一个题库</span><button type="button" class="bpick-x" title="关闭">✕</button></div>'
     + '<div class="bpick-top"><input class="inp bpick-q" type="search" placeholder="输入题库名 / 分类搜…" autocomplete="off">'
-    + '<button type="button" class="chip bpick-ai" data-bp-ai="1" title="开了之后关键词会用 AI 扩词再匹配">✨ AI 模糊</button></div>'
+    + '<button type="button" class="chip bpick-ai" data-bp-ai="1" title="开了之后按字面相似度匹配题库名 / 分类（不扩展词、不调用 AI）">✨ 相似度</button></div>'
     + '<div class="bpick-list"></div>'
     + '</div></div>';
 }
@@ -3792,25 +3768,25 @@ function bankPickerBind(root, id, onChange) {
   function paintList() {
     var banks = bankPickerBanks(opt);
     var kw = (st.kw || '').trim().toLowerCase();
-    var terms = kw ? [kw] : [];
-    if (kw && st.ai && typeof window.qaiExpandAny === 'function') {
-      try {
-        var ex = window.qaiExpandAny(kw) || [];
-        ex.forEach(function (t) { if (t && terms.indexOf(t) < 0) terms.push(String(t).toLowerCase()); });
-      } catch (e) {}
-    }
     var rows = banks.filter(function (b) {
-      if (!terms.length) return true;
+      if (!kw) return true;
       var hay = (b.title + ' ' + (b.subtitle || '') + ' ' + (b.cat || '')).toLowerCase();
-      return terms.some(function (t) { return hay.indexOf(t) >= 0; });
+      if (st.ai && window.QSIM && kw.length >= 2) return QSIM.hit(kw, hay);
+      return hay.indexOf(kw) >= 0;
     });
+    if (kw && st.ai && window.QSIM && kw.length >= 2 && rows.length > 1) {
+      rows = rows.slice().sort(function (a, b) {
+        return QSIM.score(kw, (b.title + ' ' + (b.subtitle || '') + ' ' + (b.cat || '')).toLowerCase())
+             - QSIM.score(kw, (a.title + ' ' + (a.subtitle || '') + ' ' + (a.cat || '')).toLowerCase());
+      });
+    }
     var html = '';
     if (opt.all || !opt.none) html += '<div class="bpick-i' + (st.value === 'all' ? ' on' : '') + '" data-bp-v="all">' + bE(opt.allLabel || '全部题库') + '</div>';
     rows.forEach(function (b) {
       html += '<div class="bpick-i' + (st.value === b.id ? ' on' : '') + '" data-bp-v="' + bE(b.id) + '">'
         + '<b>' + bE(b.title) + '</b><span>' + (b.questions ? b.questions.length + ' 题' : '') + (b.cat ? ' · ' + bE(b.cat) : '') + '</span></div>';
     });
-    if (!rows.length) html += '<div class="bpick-none">没找到题库' + (st.ai ? '（试试关掉 AI 模糊）' : '') + '</div>';
+    if (!rows.length) html += '<div class="bpick-none">没找到题库' + (st.ai ? '（试试关掉相似度，或换个写法）' : '') + '</div>';
     list.innerHTML = html;
   }
   /* 弹层贴着自己的按钮展开（宽度随窗口），并且搬到 body 上、层级拉到最高：
@@ -3860,7 +3836,7 @@ function bankPickerBind(root, id, onChange) {
     if (ev.key === 'Escape') { close(); return; }
     if (ev.key === 'Enter') {
       /* 回车别让浏览器把它当成「提交表单 / 选第一条」：
-         AI 模糊下扩展词是异步回来的，回车时列表还是空的，选中第一条会把用户的词吞掉、弹层也关了。 */
+         相似度下扩展词是异步回来的，回车时列表还是空的，选中第一条会把用户的词吞掉、弹层也关了。 */
       ev.preventDefault();
       ev.stopPropagation();
       if (st.ai) { paintList(); return; }
@@ -3875,7 +3851,7 @@ function bankPickerBind(root, id, onChange) {
     ev.stopPropagation();
     st.ai = !st.ai;
     ai.classList.toggle('on', st.ai);
-    ai.textContent = st.ai ? '✨ AI 模糊（开）' : '✨ AI 模糊';
+    ai.textContent = st.ai ? '✨ 相似度（开）' : '✨ 相似度';
     paintList();
   });
   var xBtn = box.querySelector('.bpick-x');

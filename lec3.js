@@ -374,7 +374,7 @@
           '<button data-lec="next" title="下一页（→）">›</button>' +
         '</div>' +
       '</div>' +
-      '<div class="lec-find"><input id="lecFind" type="search" placeholder="搜讲义里的字…（空格分隔＝都要有）" title="多个词用空格隔开，只出同时包含这些词的页"><button data-lec="find" title="搜一下（回车也行）">🔎</button><button class="lec-aib" data-lec="aifind" title="AI 帮你把词扩成同义词、近义词、相关概念，再一起搜">✨ AI</button>' +
+      '<div class="lec-find"><input id="lecFind" type="search" placeholder="搜讲义里的字…（空格分隔＝都要有）" title="多个词用空格隔开，只出同时包含这些词的页"><button data-lec="find" title="搜一下（回车也行）">🔎</button><button class="lec-aib" data-lec="aifind" title="相似度搜索：按查询与讲义正文的字面相似度匹配（不扩展词、不调用 AI）">✨ 相似度</button>' +
         '<label class="lec-fa" title="勾上＝在这套题库相关的全部讲义里找；不勾＝只找当前这份"><input type="checkbox" id="lecFindAll">全部讲义</label></div>' +
       '<div class="lec-aiterms" id="lecAiTerms" hidden></div>' +
       '<div class="lec-hits" id="lecHits" hidden></div>' +
@@ -691,7 +691,7 @@
       if (!HITS.length) toast('没搜到「' + terms.join(' + ') + '」' + (all ? '' : '') + '（扫描页没有文字，只能靠 📌 手动绑）');
     }).catch(function (e) { toast('讲义文字还没准备好：' + (e.message || e)); });
   }
-  /* ---------- AI 模糊搜索：把词扩成同义词/近义词/相关概念，再合并命中 ---------- */
+  /* ---------- 相似度搜索：把词扩成同义词/近义词/相关概念，再合并命中 ---------- */
   function aiMsg(e) {
     var s = String((e && e.message) || e || '');
     if (/401/.test(s)) return 'AI 认证失败（HTTP 401）：设置里的 API key 没填或已失效';
@@ -709,7 +709,7 @@
     if (terms && terms.length) {
       h += '<div class="lec-ait-row">' + terms.map(function (w) {
         return '<button class="lec-ait" data-lec="aiterm" data-w="' + escHtml(w) + '">' + escHtml(w) + '</button>';
-      }).join('') + '</div><div class="lec-ait-h">点一个词只搜它；再点「✨ AI」让 AI 重新扩</div>';
+      }).join('') + '</div><div class="lec-ait-h">点一个词只搜它</div>';
     }
     el.aiTerms.innerHTML = h;
     el.aiTerms.hidden = false;
@@ -732,69 +732,37 @@
   }
   function aiFind() {
     var raw = (el.find && el.find.value || '').trim();
-    if (!raw) { toast('先写要搜的词，AI 再帮你扩'); return; }
-    if (typeof window.aiChat !== 'function') { toast('这个页面没加载 AI 模块（ai.js 未就绪），刷新一次再试'); return; }
+    if (!raw) { toast('先写要搜的词，再按 ✨ 相似度'); return; }
+    if (!window.QSIM) { toast('相似度模块没加载，刷新一次再试'); return; }
     var all = !!(el.findAll && el.findAll.checked) || !CUR.src;   /* 没打开某份讲义时按「全部讲义」搜 */
-    aiTermsBox('AI 正在想同义词…');
-    var sys = '你是医学教材检索助手。用户给一个医学名词或短语，请给出 8–12 个用于在教材里找同义或相关段落的中文词：同义词、近义词、上位概念、常见缩写、相关结构或机制名。'
-      + '只输出 JSON：{"terms":["词1","词2"]}。不要解释，不要标点，不要重复用户原词。';
-    var ask = function (mt) {
-      return Promise.resolve(window.aiChat([{ role: 'system', content: sys }, { role: 'user', content: raw }],
-        null, null, { stream: false, temp: 0.3, maxTokens: mt }));
-    };
-    ask(700).then(function (t0) {
-      return String(t0 || '').trim() ? t0 : ask(2200);
-    }).then(function (txt) {
-      var terms = aiParseTerms(txt, raw);
-      if (terms.length < 2) throw new Error('AI 没给出可用的同义词');
-      aiUnion(raw, terms, all);
-    }).catch(function (e) {
-      aiTermsBox('AI 没扩出来：' + aiMsg(e));
-      toast('AI 没扩出来：' + aiMsg(e));
-    });
-  }
-  function aiUnion(raw, terms, all) {
-    if (!CUR.src) all = true;   /* 没打开某份讲义：直接按全部讲义搜 */
-    var widen = '';
-    aiTermsBox(all ? 'AI 想到这些词（在全站讲义里一起搜，命中越多排越前）：'
-      : 'AI 想到这些词（先在本讲义里搜，没找到会自动扩到全部）：', terms);
-    function build(rows, useAll) {
-      var out = [];
+    aiTermsBox('✨ 相似度搜索：按查询与讲义正文的字面相似度匹配（不扩展词、不调用 AI）');
+    (all ? loadText() : loadTextSubj()).then(function (rows) {
+      if (!(rows || []).length) { aiTermsBox('讲义文字还没下载下来（第一次要等一会儿），再试一次'); return; }
+      var out = [], seen = {};
       (rows || []).forEach(function (r) {
         if (!r || !r.t) return;
-        if (!useAll && r.src !== CUR.src) return;
-        var t = String(r.t), low = t.toLowerCase(), hits = [], n = 0;
-        terms.forEach(function (w) {
-          var c = countOf(low, String(w).toLowerCase());
-          if (c) { hits.push(w); n += (w === raw ? 3 : 1) * c; }
-        });
-        if (!hits.length) return;
-        out.push({ src: r.src, p: r.p, f: r.f, t: t, n: n, hits: hits, same: r.src === CUR.src });
+        if (!all && r.src !== CUR.src) return;
+        var t = String(r.t);
+        var sc = QSIM.score(raw, t);
+        if (sc < 0.55) return;
+        var key = (r.src || '') + '#' + r.p;
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push({ src: r.src, p: r.p, f: r.f, t: t, n: Math.round(sc * 100), hits: [raw], same: r.src === CUR.src });
       });
       out.sort(function (a, b) { return (b.same ? 1 : 0) - (a.same ? 1 : 0) || b.n - a.n || a.p - b.p; });
-      return out;
-    }
-    (all ? loadText() : loadTextSubj()).then(function (rows) {
-      if (!(rows || []).length) {
-        aiTermsBox('讲义文字还没下载下来（第一次要等一会儿），再点一次「✨ AI」试试', terms);
-        return null;
-      }
-      var out = build(rows, all);
-      if (out.length || all) return out;
-      widen = '本讲义里没找到，已扩到全部讲义';
-      return loadText().then(function (allRows) { return build(allRows, true); });
-    }).then(function (out) {
-      if (!out) return;
       HITS = out.slice(0, 40);
-      renderAiHits(raw, terms, all || !!widen, widen);
-      if (!HITS.length) toast('AI 这些词在所有讲义里都没找到');
+      renderAiHits(raw, [raw], all, '');
+      if (!HITS.length) toast('没有相似度够高的页（换个说法试试）');
     }).catch(function (e) { toast('讲义文字还没准备好：' + aiMsg(e)); });
   }
+  /* 旧接口：保留空壳，避免别处引用报错 */
+  function aiUnion(raw, terms, all) { aiFind(); }
   function renderAiHits(raw, terms, all, note) {
     if (!el.hits) return;
     if (!HITS.length) { el.hits.innerHTML = ''; el.hits.hidden = true; return; }
-    var h = '<div class="lec-hits-t">' + (note ? note + ' · ' : (all ? '全部讲义 · ' : '本讲义 · ')) + 'AI 模糊搜索「' + escHtml(raw) + '」找到 '
-      + HITS.length + ' 页（词表：' + terms.length + ' 个）</div>';
+    var h = '<div class="lec-hits-t">' + (note ? note + ' · ' : (all ? '全部讲义 · ' : '本讲义 · ')) + '相似度搜索「' + escHtml(raw) + '」找到 '
+      + HITS.length + ' 页</div>';
     HITS.forEach(function (r, i) {
       h += '<button class="lec-hit" data-lec="hit" data-i="' + i + '">' +
         '<i class="hpage">第 ' + r.p + ' 页</i>' +

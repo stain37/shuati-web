@@ -474,7 +474,7 @@
       + '<div class="cd-htop"><div><b>🧠 考点卡</b></div>'
       + '<div class="cd-hnum">' + bs.length + '<i>个题库 · ' + totalPts + ' 张卡</i></div></div>'
       + '<div class="cd-psrch"><input id="cdBankQ" class="cd-q" placeholder="搜题库名…" value="' + esc(ST.bankQ || '') + '">'
-      + '<button class="cd-shuf" id="cdBankAI">✨ AI 模糊</button></div>'
+      + '<button class="cd-shuf' + (ST.bankSim ? ' on' : '') + '" id="cdBankAI" title="相似度：按题库名的字面相似度匹配（不扩展词、不调用 AI）">✨ 相似度</button></div>'
       + '<div class="cd-btbar">'
       + BF.map(function (f) {
         return '<button class="cd-bf' + (ST.bankF === f.k ? ' on' : '') + '" data-bf="' + f.k + '">' + f.t + '</button>';
@@ -548,7 +548,7 @@
     if (!el) return;
     el.innerHTML = n + '<i>个题库 · ' + totalPts + ' 张卡</i>';
   }
-  /* 题库列表：搜索 + AI 模糊（委托，重绘后仍可用） */
+  /* 题库列表：搜索 + 相似度匹配（委托，重绘后仍可用） */
   /* 只切 .cd-bank 的 display，不重绘输入框 —— 否则中文输入法会被打断 */
   function filterBankCards() {
     var q = String(ST.bankQ || '').trim().toLowerCase();
@@ -557,7 +557,7 @@
     var shown = 0;
     for (var i = 0; i < cards.length; i++) {
       var el = cards[i], hay = el.getAttribute('data-s') || '';
-      var hit = !q || hay.indexOf(q) >= 0 || terms.some(function (t) { return hay.indexOf(t) >= 0; });
+      var hit = !q || hay.indexOf(q) >= 0 || (ST.bankSim && window.QSIM && q.length >= 2 && QSIM.hit(q, hay, 0.55)) || terms.some(function (t) { return hay.indexOf(t) >= 0; });
       el.style.display = hit ? '' : 'none';
       if (hit) shown++;
     }
@@ -601,26 +601,13 @@
       var b = e.target && e.target.closest && e.target.closest('#cdBankAI');
       if (!b) return;
       var kw0 = String(ST.bankQ || '').trim();
-      if (!kw0) { toast('先在搜索框里写个词，AI 再帮你找相近的', 1800); return; }
-      if (typeof window.aiChat !== 'function') { toast('AI 模块没加载', 1600); return; }
-      b.disabled = true; b.textContent = '…';
-      var msgs = [
-        { role: 'system', content: '你在给一个医学刷题站的题库名做模糊检索。根据用户给的词，给出 6-10 个可能出现在题库名里的中文关键词（同义词、科目名、年份、题型、别名）。只输出 JSON：{"terms":["…"]}' },
-        { role: 'user', content: kw0 }
-      ];
-      window.aiChat(msgs, { max_tokens: 400, timeout: 20000 }).then(function (txt) {
-        var t = String(txt || ''), o = null;
-        try { o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e3) {}
-        var list = (o && (o.terms || o.t)) || [];
-        if (!list.length) throw new Error('AI 没给出词');
-        ST.bankTerms = list.slice(0, 12);
-        b.disabled = false; b.textContent = '✨ AI 模糊';
-        renderBankList();
-        toast('AI 找到 ' + ST.bankTerms.length + ' 个相关词 · 已按相似度排序', 2200);
-      }).catch(function (err) {
-        b.disabled = false; b.textContent = '✨ AI 模糊';
-        toast('AI 没想出来：' + ((err && err.message) || err), 2200, 'bad');
-      });
+      if (!kw0) { toast('先在搜索框里写个词，再开相似度', 1800); return; }
+      ST.bankSim = !ST.bankSim;
+      b.classList.toggle('on', !!ST.bankSim);
+      b.textContent = ST.bankSim ? '✨ 相似度（开）' : '✨ 相似度';
+      ST.bankTerms = [];
+      filterBankCards();
+      toast(ST.bankSim ? '相似度搜索已开：按题库名字面相似度匹配，不扩展词、不调用 AI' : '相似度搜索已关', 2000);
     });
     document.addEventListener('change', function (e) {
       if (!e.target || e.target.id !== 'cdBankSort') return;

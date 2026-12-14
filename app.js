@@ -554,7 +554,7 @@ try { Object.defineProperty(window, 'LS', { get: function () { return LS; }, con
 let FIX = readLS(LS.fix, {});          // 手动修正的正确答案（只在本机生效，题库文件不动）
 let SRS = readLS(LS.srs, {});          // 复习曲线：模式 + 初始参数
 /* 新增的外观设置：老数据里没有这两项，读出来补上默认值 */
-const SET_DEF = { fxSpd: 1, expOnOk: true, autoNext: false, shuffle: false, shufOpts: false, shufSeed: 0, theme: 'auto', fs: 'm', big: 0, color: 'teal', bg: 'default', style: 'default', styleAuto: true, glowMode: 'auto', glowColor: '', uiAlpha: 1, frost: true, frostPx: 14, fxConfetti: true, fxNormalBank: false, focus: false, reduceMotion: false, quizMode: 'normal', speedSec: 0, minimal: false, smooth: false, autoContrast: true, uiText: 'auto', uiTextPick: '#0b1220', qtime: true, lockMode: true };
+const SET_DEF = { fxSpd: 1, expOnOk: true, autoNext: false, shuffle: false, shufOpts: false, dedupe: false, shufSeed: 0, theme: 'auto', fs: 'm', big: 0, color: 'teal', bg: 'default', style: 'default', styleAuto: true, glowMode: 'auto', glowColor: '', uiAlpha: 1, frost: true, frostPx: 14, fxConfetti: true, fxNormalBank: false, focus: false, reduceMotion: false, quizMode: 'normal', speedSec: 0, minimal: false, smooth: false, autoContrast: true, uiText: 'auto', uiTextPick: '#0b1220', qtime: true, lockMode: true };
 Object.keys(SET_DEF).forEach(k => { if (SET[k] == null) SET[k] = SET_DEF[k]; });
 /* 方案九：刷题模式（'normal' 普通 / 'speed' 速刷 / 'recite' 背题）—— 存 SET 里，不新增 key。
    speedSec = 速刷每题限时秒数，0 = 不限时（用户拍板：默认关，要限时自己去设置里开）。 */
@@ -5576,7 +5576,7 @@ function renderQuiz(bankId) {
     const tag = (locked || recite) ? 'div' : 'button';
     const lockAttr = (locked || recite) ? ' data-lock="1" role="button" aria-disabled="true"' : '';
     if (locked || recite) cls += ' lock';
-    return `<${tag} class="${cls}" data-k="${K}"${lockAttr}><span class="k">${K}</span><span>${stemHtml(optText(t, K))}</span></${tag}>`;
+    return `<${tag} class="${cls}" data-k="${K}"${lockAttr}><span class="k${SET.shufOpts ? ' k-mask' : ''}">${SET.shufOpts ? '' : K}</span><span>${stemHtml(optText(t, K))}</span></${tag}>`;
   }).join('');
 
   const pos = pool.findIndex(x => String(x.id) === String(q.id)) + 1;
@@ -5625,7 +5625,8 @@ function renderQuiz(bankId) {
         <button class="btn pip-entry" id="pipEntry" style="display:none" title="小窗：把这道题单独拉到旁边对照">小窗</button>
         <button class="btn sim-btn" id="btnSim" title="相似题：在这一题库里找你容易混淆/考同一考点的题，可让 AI 再挑一遍">🔍 相似题</button>
         <button class="btn ink-btn" id="btnInk" title="批注：在题目上随手画，笔迹跟着这道题走（只存本机）">✎ 批注</button>
-        <button class="btn shuf-btn${SET.shufOpts ? ' on' : ''}" id="btnShuf" title="选项打乱：只改选项的显示顺序，字母牌和答案不变（解析里说的「A 项」还是同一个选项）。点一下开、再点一下关（恢复原顺序）；同一道题下一轮作答会自动换一种顺序，免得记住位置">🔀 ${SET.shufOpts ? '已打乱' : '打乱选项'}</button>
+        <button class="btn shuf-btn${SET.shufOpts ? ' on' : ''}" id="btnShuf" title="选项打乱：只改选项的显示顺序，字母牌和答案不变（解析里说的「A 项」还是同一个选项）。点一下开、再点一下关（恢复原顺序）；同一道题下一轮作答会自动换一种顺序，免得记住位置"'>🔀 ${SET.shufOpts ? '已打乱' : '打乱选项'}</button>
+        <button class="btn dedup-btn${SET.dedupe ? ' on' : ''}" id="btnDedup" title="过滤重复题：同一个题集里题干、选项几乎一样的题（比如题库被导入两遍）只留最先出现的那道；解析可以不同。点一下开、再点一下关，不改题库文件">🧹 ${SET.dedupe ? '已去重' : '过滤重复'}</button>
         <button class="btn copy-btn" id="btnCopyQ" title="一键复制这道题的全部信息：题干 / 选项 / 答案 / 解析 / 出处与作答统计（直接贴给 AI 或笔记）">📋 复制</button>
         </span>
       </div>
@@ -5799,6 +5800,14 @@ function renderQuiz(bankId) {
     try { writeLS(LS.set, SET); } catch (e) {}
     render();
     toast(SET.shufOpts ? '选项已打乱（字母和答案不变；下一轮作答会再换一种顺序）' : '选项已恢复原来的顺序', 2200);
+  });
+  on('btnDedup', () => {
+    SET.dedupe = !SET.dedupe;
+    try { writeLS(LS.set, SET); } catch (e0) {}
+    render();
+    let rm = 0;
+    try { rm = dedupPlan(bank).removed || 0; } catch (e1) {}
+    toast(SET.dedupe ? ('重复题过滤：开' + (rm ? ('（这个题库过滤掉 ' + rm + ' 道重复题）') : '（这个题库没发现重复题）')) : '重复题过滤：关', 2400);
   });
   on('btnSim', () => { if (window.SIMQ) SIMQ.toggle(); else toast('相似题模块没加载（sim.js）', 1800, 'bad'); });
   on('btnMap', () => { if (window.MAPQ) MAPQ.toggle(); else toast('脑图模块没加载（map.js）', 1800, 'bad'); });
@@ -6872,7 +6881,8 @@ function srcFuzzyHit(s, q) {
   q = String(q || '').toLowerCase().replace(/\s+/g, '');
   if (!q) return true;
   if (s.indexOf(q) >= 0) return true;
-  /* 模糊：按顺序出现就算（cops -> 慢性阻塞性肺疾病 这类缩写也能找到） */
+  /* 相似度：先试 QSIM，再退回「按顺序出现就算」（cops -> 慢性阻塞性肺疾病 这类缩写也能找到） */
+  if (window.QSIM && QSIM.hit(s, q, 0.55)) return true;
   let i = 0;
   for (let k = 0; k < s.length && i < q.length; k++) if (s[k] === q[i]) i++;
   return i >= q.length;
@@ -6937,7 +6947,7 @@ function renderSrc0(bank) {
         + '<button type="button" class="btn tiny" id="srcNone">全不选</button>'
         + '<button type="button" class="btn tiny" id="srcReset">全部</button></div>'
         + '<div class="srcfind"><input type="search" id="srcQ" placeholder="搜题库名...（回车不用按，边打边筛）" value="' + esc(QZ.srcQ) + '">'
-        + '<button type="button" class="srctog' + (QZ.srcFuzzy ? ' on' : '') + '" id="srcFuzzy" title="模糊匹配：按字符顺序出现就算，比如 ttsx / 小亮">AI 模糊</button></div>'
+        + '<button type="button" class="srctog' + (QZ.srcFuzzy ? ' on' : '') + '" id="srcFuzzy" title="相似度：按题库名字面相似度匹配（也支持 ttsx / 小亮 这种按顺序出现的缩写）">相似度</button></div>'
         + '<div class="srcrow2"><span class="srcsortlb">排序</span>'
         + ['n:题数', 'name:名称', 'new:最近添加'].map((x, i) => { const k = x.split(':')[0]; return '<button type="button" class="srtsort' + ((QZ.srcSort || 'n') === k ? ' on' : '') + '" data-sort="' + k + '">' + x.split(':')[1] + '</button>'; }).join('')
 
@@ -7029,6 +7039,189 @@ try {
     if (b) renderSrc(b);
   });
 } catch (e) {}
+/* ===== 过滤重复题 =====
+   题库被导入两遍时会出现「几乎一样」的题：题干只差一两个字、选项基本一致（解析可以不同）。
+   开关打开后同一个题集里只保留最先出现的那道 —— 只改出题池，不改题库文件。 */
+const DEDUP_PLAN = new WeakMap();
+/* 题干/选项前面常带题号或来源前缀：19、(单选题)、第3题、〔基础阶段摸底考试原第125 题〕。
+   这些不是题目内容，先剥掉再比 —— 否则「原第124题 / 原第125题」会被当成不同的题。 */
+function dedupClean(s) {
+  let t = String(s == null ? '' : s).trim();
+  for (let k = 0; k < 4; k++) {
+    const b0 = t;
+    t = t.replace(/^[〔【\[（(]\s*[^〔〕【】\[\]（）()]{0,60}?[〕】\]）)]\s*/, '');
+    t = t.replace(/^\d{1,4}\s*[、.．)）]\s*(?:[（(]\s*(?:单选|多选|判断|填空)题?\s*[)）])?\s*/, '');
+    t = t.replace(/^[（(]\s*(?:单选|多选|判断|填空)题?\s*[)）]\s*/, '');
+    t = t.replace(/^第\s*[0-9一二三四五六七八九十]{1,4}\s*题\s*[、.．:：]?\s*/, '');
+    t = t.replace(/^(?:单选|多选|判断|填空)题\s*[、.．:：]?\s*/, '');
+    if (t === b0) break;
+  }
+  return t;
+}
+function dedupNorm(s) {
+  let t = String(s == null ? '' : s);
+  try { if (t.normalize) t = t.normalize('NFKC'); } catch (e0) {}
+  return t.replace(/[\s\u3000]+/g, '')
+    .replace(/[，。、；：？！,.;:?!（）()【】\[\]{}《》〈〉<>「」『』"'\u201c\u201d\u2018\u2019\u00b7\u2014\u2013_~*…]/g, '')
+    .toLowerCase();
+}
+/* 「关键符号」指纹：数字（含中文数字）、英文字母、否定词、单双/正误对错/高低大小/上下左右前后内外/男女/阴阳/动静/快慢轻重、+ - ± ≥ ≤ < >。
+   这些字一改，题目考的就变了 —— 如「单链/双链」「M/N 受体」「二期/四期」「(+) / (-)」「不/常」，绝不能当重复题吞掉。 */
+const DEDUP_SIG_RE = /[0-9a-z]|[一二三四五六七八九十百千万零〇]|不|非|无|未|没|否|除|单|双|正|误|错|对|高|低|大|小|多|少|增|减|长|短|上|下|左|右|前|后|内|外|男|女|阴|阳|动|静|快|慢|轻|重|[+\-±≥≤<>]/g;
+function dedupSig(s) {
+  const t = dedupNorm(dedupClean(s));
+  const m = t.match(DEDUP_SIG_RE);
+  return m ? m.join(',') : '';
+}
+function dedupOptList(q) {
+  const src = Array.isArray(q && q.options) ? q.options : (Array.isArray(q && q.opts) ? q.opts : []);
+  const out = [];
+  for (let i = 0; i < src.length; i++) {
+    let t = String(src[i] == null ? '' : src[i]);
+    const K = 'ABCDEFGHIJKL'.charAt(i);
+    try { if (K && typeof optText === 'function') t = optText(t, K); } catch (e1) {}
+    out.push(dedupNorm(t));
+  }
+  out.sort();
+  return out;
+}
+function dedupDist(a, b, lim) {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > lim) return lim + 1;
+  if (!la) return lb;
+  if (!lb) return la;
+  let prev = new Array(lb + 1), cur = new Array(lb + 1), i, j;
+  for (j = 0; j <= lb; j++) prev[j] = j;
+  for (i = 1; i <= la; i++) {
+    cur[0] = i;
+    let best = i;
+    const ca = a.charCodeAt(i - 1);
+    for (j = 1; j <= lb; j++) {
+      const cost = (ca === b.charCodeAt(j - 1)) ? 0 : 1;
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      cur[j] = v;
+      if (v < best) best = v;
+    }
+    if (best > lim) return lim + 1;
+    const tp = prev; prev = cur; cur = tp;
+  }
+  return prev[lb];
+}
+function dedupSame(a, b) {
+  if (!a || !b) return false;
+  if (a.no.length !== b.no.length) return false;
+  if (a.sig !== b.sig) return false;
+  const la = a.ns.length, lb = b.ns.length;
+  const mx = Math.max(la, lb);
+  if (!mx) return false;
+  const slim = Math.min(4, Math.max(1, Math.round(mx * 0.05)));
+  if (Math.abs(la - lb) > slim) return false;
+  if (dedupDist(a.ns, b.ns, slim) > slim) return false;
+  let sum = 0;
+  for (let i = 0; i < a.no.length; i++) {
+    const x = a.no[i], y = b.no[i];
+    /* 选项里的数字 / 正负号 / 否定词也不能变：地塞米松抑制试验 (+) 与 (-) 是两道题 */
+    if (dedupSig(x) !== dedupSig(y)) return false;
+    const lm = Math.min(4, Math.max(1, Math.round(Math.max(x.length, y.length) * 0.15)));
+    const d = dedupDist(x, y, lm);
+    if (d > lm) return false;
+    sum += d;
+  }
+  const olim = Math.max(1, Math.round((a.otot + b.otot) / 2 * 0.08));
+  return sum <= olim;
+}
+function dedupPlan(bank) {
+  const qs = (bank && bank.questions) || [];
+  const hit = DEDUP_PLAN.get(qs);
+  if (hit) return hit;
+  const n = qs.length;
+  const recs = new Array(n), byLen = new Map();
+  for (let i = 0; i < n; i++) {
+    const q = qs[i] || {};
+    const no = dedupOptList(q);
+    let otot = 0; for (let j = 0; j < no.length; j++) otot += no[j].length;
+    const st = dedupClean(q.stem || '');
+    const ns = dedupNorm(st);
+    recs[i] = { ns: ns, no: no, otot: otot, sig: dedupSig(st) };
+    if (ns.length) {
+      const arr = byLen.get(ns.length);
+      if (arr) arr.push(i); else byLen.set(ns.length, [i]);
+    }
+  }
+  const drop = {};
+  for (let i = 0; i < n; i++) {
+    if (drop[i]) continue;
+    const ri = recs[i];
+    const L = ri.ns.length;
+    if (!L) continue;
+    const slim = Math.min(4, Math.max(1, Math.round(L * 0.05))) + 1;
+    for (let d = -slim; d <= slim; d++) {
+      const bucket = byLen.get(L + d);
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const j = bucket[b];
+        if (j <= i || drop[j]) continue;
+        if (dedupSame(ri, recs[j])) drop[j] = 1;
+      }
+    }
+  }
+  const dropIds = new Set();
+  let removed = 0;
+  for (let i = 0; i < n; i++) if (drop[i]) { dropIds.add(String(qs[i].id)); removed++; }
+  const plan = { drop: dropIds, total: n, removed: removed };
+  DEDUP_PLAN.set(qs, plan);
+  return plan;
+}
+/* 重复题分组：list 是 [{stem, options}]，返回 [[i, j, ...], ...]（每组 ≥2 道，组内下标升序）。
+   dedupPlan 用它挑「留最早那道」；搜索 / 错题 / 收藏页用它挑「留做过的那道」。 */
+function dedupGroups(list) {
+  const qs = list || [];
+  const n = qs.length;
+  if (n < 2) return [];
+  const recs = new Array(n), byLen = new Map();
+  for (let i = 0; i < n; i++) {
+    const q = qs[i] || {};
+    const no = dedupOptList(q);
+    let otot = 0; for (let j = 0; j < no.length; j++) otot += no[j].length;
+    const st = dedupClean(q.stem || '');
+    const ns = dedupNorm(st);
+    recs[i] = { ns: ns, no: no, otot: otot, sig: dedupSig(st) };
+    if (ns.length) {
+      const arr = byLen.get(ns.length);
+      if (arr) arr.push(i); else byLen.set(ns.length, [i]);
+    }
+  }
+  const used = new Uint8Array(n), groups = [];
+  for (let i = 0; i < n; i++) {
+    if (used[i]) continue;
+    const ri = recs[i];
+    const L = ri.ns.length;
+    if (!L) { used[i] = 1; continue; }
+    const g = [i];
+    const slim = Math.min(4, Math.max(1, Math.round(L * 0.05))) + 1;
+    for (let d = -slim; d <= slim; d++) {
+      const bucket = byLen.get(L + d);
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const j = bucket[b];
+        if (j <= i || used[j]) continue;
+        if (dedupSame(ri, recs[j])) { used[j] = 1; g.push(j); }
+      }
+    }
+    used[i] = 1;
+    if (g.length > 1) { g.sort(function (x, y) { return x - y; }); groups.push(g); }
+  }
+  return groups;
+}
+function dedupArr(bank, arr) {
+  if (!arr || arr.length < 2) return arr;
+  let plan;
+  try { plan = dedupPlan(bank); } catch (e2) { return arr; }
+  if (!plan.removed) return arr;
+  const out = arr.filter(q => !plan.drop.has(String(q.id)));
+  return out.length ? out : arr;
+}
+
 function poolOf(bank) {
   let arr = bank.questions.slice();
   /* 「仅重做错题」那一轮：池子只放这一轮的题，顺序照原题库，
@@ -7070,6 +7263,7 @@ function poolOf(bank) {
       && (!QZ.filter || QZ.filter === 'all') && !QZ.subject && !QZ.rw) {
     arr = bank.questions.slice();
   }
+  if (SET.dedupe) arr = dedupArr(bank, arr);
   return arr;
 }
 
@@ -7092,7 +7286,7 @@ function chipCacheKey(bank) {
   let na = 0, nf = 0;
   try { na = Object.keys(ANS).length; } catch (e) {}
   try { nf = Object.keys(FAV).length; } catch (e) {}
-  return String(bank.id) + '|' + QZ.filter + '|' + (QZ.subject || '') + '|' + na + '|' + nf;
+  return String(bank.id) + '|' + QZ.filter + '|' + (QZ.subject || '') + '|' + na + '|' + nf + '|' + (SET.dedupe ? 1 : 0);
 }
 
 function renderChips(bank, keepSrc) {
@@ -7106,7 +7300,8 @@ function renderChips(bank, keepSrc) {
     const ck = chipCacheKey(bank);
     let SUBJ_CNT = (__CHIP_CACHE.key === ck) ? __CHIP_CACHE.subj : null;
     if (!SUBJ_CNT) {
-      const base = chipFilter(bank.questions, QZ.filter, bank).filter(q => srcMatch(bank, q));
+      let base = chipFilter(bank.questions, QZ.filter, bank).filter(q => srcMatch(bank, q));
+      if (SET.dedupe) base = dedupArr(bank, base);
       const basic = qzBasics();
       SUBJ_CNT = { '': base.length, __none: 0 };
       for (const q of base) {
@@ -7133,7 +7328,8 @@ function renderChips(bank, keepSrc) {
   /* 同理：下面 7 个计数原来各自扫一遍。这里一次遍历数出全部 7 桶。 */
   let F_CNT = (__CHIP_CACHE.key === chipCacheKey(bank)) ? __CHIP_CACHE.filt : null;
   if (!F_CNT) {
-    const fbase = bank.questions.filter(q => srcMatch(bank, q) && qzHasSubject(bank, q));
+    let fbase = bank.questions.filter(q => srcMatch(bank, q) && qzHasSubject(bank, q));
+    if (SET.dedupe) fbase = dedupArr(bank, fbase);
     F_CNT = { all: fbase.length, undone: 0, single: 0, multi: 0, wrong: 0, fav: 0, due: 0 };
     for (const q of fbase) {
       const k = kOf(bank, q), a = ANS[k];
@@ -7150,7 +7346,8 @@ function renderChips(bank, keepSrc) {
                 ['single', '单选 ' + F_CNT.single], ['multi', '多选 ' + F_CNT.multi],
                 ['wrong', '错题 ' + F_CNT.wrong], ['fav', '收藏 ' + F_CNT.fav], ['due', '待复习 ' + F_CNT.due]];
   $('chips').innerHTML = defs.map(([k, t]) => `<button class="chip${QZ.filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')
-    + `<button class="chip tog${SET.shuffle ? ' on' : ''}" id="chipShuffle" title="随机顺序出题（和「设置」里那个开关是同一个）">随机 ${SET.shuffle ? '开' : '关'}</button>`;
+    + `<button class="chip tog${SET.shuffle ? ' on' : ''}" id="chipShuffle" title="随机顺序出题（和「设置」里那个开关是同一个）">随机 ${SET.shuffle ? '开' : '关'}</button>`
+    + `<button class="chip tog${SET.dedupe ? ' on' : ''}" id="chipDedupe" title="过滤重复题：同一个题集里题干+选项几乎一样的题只留最先出现的那道（解析可以不同）">去重 ${SET.dedupe ? '开' : '关'}</button>`;
   $('chips').querySelectorAll('.chip[data-f]').forEach(c => c.onclick = () => {
     QZ.filter = c.dataset.f;
     if (QZ.subject && subjectCount(bank, QZ.subject) === 0) QZ.subject = '';
@@ -7165,6 +7362,14 @@ function renderChips(bank, keepSrc) {
     QZ.order = null;
     render();
     toast(SET.shuffle ? '随机顺序：开' : '随机顺序：关', 1200);
+  });
+  on('chipDedupe', () => {
+    SET.dedupe = !SET.dedupe;
+    writeLS(LS.set, SET);
+    render();
+    let rm = 0;
+    try { rm = dedupPlan(bank).removed || 0; } catch (e0) {}
+    toast(SET.dedupe ? ('重复题过滤：开' + (rm ? ('（过滤掉 ' + rm + ' 道重复题）') : '')) : '重复题过滤：关', 1600);
   });
   if (!keepSrc) renderSrc(bank);
 }
@@ -7181,11 +7386,13 @@ function poolCount(bank, f) {
   let arr = chipFilter(bank.questions, f, bank);
   if (QZ.subject) arr = arr.filter(q => qzHasSubject(bank, q));
   arr = arr.filter(q => srcMatch(bank, q));
+  if (SET.dedupe) arr = dedupArr(bank, arr);
   return arr.length;
 }
 function subjectCount(bank, sub) {
   let arr = chipFilter(bank.questions, QZ.filter, bank);
   arr = arr.filter(q => srcMatch(bank, q));
+  if (SET.dedupe) arr = dedupArr(bank, arr);
   if (sub === '__none') { const basic = qzBasics(); arr = arr.filter(q => qzBasicOf(bank, q, basic).length === 0); }
   else if (sub) { const basic = qzBasics(); arr = arr.filter(q => qzBasicOf(bank, q, basic).indexOf(sub) >= 0); }
   return arr.length;
@@ -7608,9 +7815,12 @@ function uiReciteFb(bank, q) {
   fb.className = 'fb show rec';
   fb.innerHTML = `
     <div class="res">📖 背题：正确答案 <b>${ansOf(fk, q).join('') || '—'}</b></div>
+    ${expTidyBarHtml(fk)}
     ${richBox(fk, explainOf(fk, q), custom, '解析')}
     <div class="fbnext"><button class="btn primary" id="fbNext" title="和底部那个「下一题」一样（Enter 也行）">下一题 →</button>${(LAST_JUDGE && String(LAST_JUDGE.qid) === String(q.id)) ? '<button class="btn" id="fbUndo" title="把这道题恢复成没答过的样子">↩ 撤销上次回答</button>' : ''}</div>`;
   if (typeof richBindAll === 'function') richBindAll(fb);
+  const tidyB2 = fb.querySelector('#aiTidyExp');
+  if (tidyB2) tidyB2.onclick = () => aiTidyExp(bank, q, fk, tidyB2, fb.querySelector('#aiTidyHint'));
   uiOptLink(fb);                                                       // §3.6-P1⑤：背题态也能点字母跳选项
 }
 
@@ -7677,6 +7887,97 @@ function uiOptLink(root) {
   });
 }
 
+/* 打乱选项时字母牌被盖住了，反馈里再念「B」就没意义了：换成选项内容（太长就截断） */
+function _optTextOf(q, K) {
+  const i = 'ABCDEFGHIJKL'.indexOf(K);
+  const raw = (q && q.options && q.options[i] != null) ? String(q.options[i]) : '';
+  const t = (typeof optText === 'function') ? String(optText(raw, K)) : raw;
+  const clean = t.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  return clean.length > 14 ? clean.slice(0, 14) + '…' : clean;
+}
+function _ansLabel(q, fk) {
+  const ks = (typeof ansOf === 'function' ? ansOf(fk, q) : (q && q.answer)) || [];
+  if (!(SET && SET.shufOpts)) return ks.join('') || '—';
+  return ks.map(K => _optTextOf(q, K)).filter(Boolean).join(' / ') || '—';
+}
+function _pickLabel(q, fk, sel) {
+  const ks = sel || [];
+  if (!(SET && SET.shufOpts)) return ks.join('') || '—';
+  return ks.map(K => _optTextOf(q, K)).filter(Boolean).join(' / ') || '—';
+}
+
+/* 解析上方的「一键整理格式」小工具条 */
+function expTidyBarHtml(fk) {
+  return '<div class="exp-tidy-bar"><button class="btn tiny" id="aiTidyExp" data-fk="' + esc(fk) + '" title="AI 把这段解析的排版整理干净：不增删内容、不改答案，原来加粗/高亮的重点仍然是重点；整理结果存成「自定义解析」，不满意可以点开解析手动改">✨ 一键整理格式</button><span class="small muted" id="aiTidyHint"></span></div>';
+}
+
+/* 一键整理解析格式（AI）：只整理 Markdown 排版，不增删内容、不改答案；
+   原文里的重点（**加粗** / ==高亮== 等）必须继续是重点。结果写进「自定义解析」NOTES[fk]。 */
+async function aiTidyExp(bank, q, fk, btn, hint) {
+  const raw = String((typeof explainOf === 'function' ? explainOf(fk, q) : (q && q.explain)) || '').trim();
+  if (!raw) { toast('这道题的解析还是空的，没有可整理的内容', 2200, 'warn'); return; }
+  const cfg = (typeof aiCfg === 'function') ? aiCfg() : null;
+  if (typeof aiChat !== 'function' || !cfg || !cfg.base || !cfg.model) {
+    toast('还没配置 AI。先去「AI 与知识库」填接口和模型，再回来点这个按钮', 3600, 'warn');
+    return;
+  }
+  const oldBtn = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '✨ 整理中…'; }
+  if (hint) hint.textContent = 'AI 正在整理格式（只改排版，不改内容）…';
+  const sys = [
+    '你是医学题解析的 Markdown 排版整理器。',
+    '只整理排版，让结构清楚好读；不得增、删、改写原文内容。',
+    '铁律：',
+    '1. 原文每一条要点、数字、剂量、单位、药名、机制、口诀都必须原样保留；不得概括、合并、翻译或改写。',
+    '2. 原文的重点必须保持为重点：**加粗** 仍然加粗，==高亮== 仍然高亮；不得去掉、不得降级成普通文字。',
+    '3. 原来的层级照旧：标题、编号（1. 2. 3.）、列表（- / •）、表格、引用保持对应结构，只修排版——统一全角/半角符号、去掉多余空格空行、把挤在一行的列表拆成规范 Markdown 列表、把「1、2、」统一成「1. 」、把「•」统一成「- 」。',
+    '4. 涉及选项字母（如「A 项错误」「正确的是 B」）原样保留，不得改字母。',
+    '5. 不要添加新的标题、前言、结语、解释或评语；直接输出整理后的 Markdown 正文。',
+    '6. 不要用 ``` 代码块包裹输出。',
+    '7. 原文若是纯文本段落，就保持段落；不要凭空加标题层级或图表。'
+  ].join('\n');
+  const CHUNK = 6000;
+  const pieces = (function (s0) {
+    if (s0.length <= CHUNK) return [s0];
+    const out = []; let rest = s0;
+    while (rest.length > CHUNK) {
+      let cut = rest.lastIndexOf('\n\n', CHUNK);
+      if (cut < CHUNK * 0.4) cut = rest.lastIndexOf('\n', CHUNK);
+      if (cut < CHUNK * 0.3) cut = CHUNK;
+      out.push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\n+/, '');
+    }
+    if (rest.trim()) out.push(rest);
+    return out;
+  })(raw);
+  try {
+    const parts = [];
+    for (let i = 0; i < pieces.length; i++) {
+      if (pieces.length > 1 && hint) hint.textContent = 'AI 正在整理格式（第 ' + (i + 1) + ' / ' + pieces.length + ' 段）…';
+      const ask = (pieces.length > 1 ? '这是解析的第 ' + (i + 1) + ' / ' + pieces.length + ' 段：只整理这一段，不要补写别段内容。\n\n' : '')
+        + '【需要整理的解析原文】\n' + pieces[i];
+      const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: ask }], null, null, { stream: false, temp: 0.1 });
+      let t = String(out || '').trim();
+      t = t.replace(/^```[a-zA-Z]*\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
+      if (!t) throw new Error('AI 返回了空内容');
+      parts.push(t);
+    }
+    const md = parts.join('\n\n').trim();
+    if (!md) throw new Error('AI 返回了空内容');
+    const cur = (typeof NOTES !== 'undefined' && NOTES && NOTES[fk]) || {};
+    NOTES[fk] = { text: md, imgs: cur.imgs || [], ts: Date.now(), ai: cur.ai || false };
+    let saved = true;
+    try { if (typeof saveNotes === 'function') saved = saveNotes() !== false; } catch (eS) { saved = false; }
+    toast(saved === false ? '整理好了，但保存失败：浏览器存储满了' : '已整理格式并保存（解析改成了自定义解析）', 2600, saved === false ? 'bad' : 'ok');
+    const fb0 = $('fb');
+    if (fb0 && fb0.classList.contains('rec')) uiReciteFb(bank, q); else showFb(bank, q);
+  } catch (err) {
+    const info = (typeof aiErrInfo === 'function') ? aiErrInfo(err) : { msg: String((err && err.message) || err), hint: '' };
+    toast('整理失败：' + info.msg + (info.hint ? '　' + info.hint : ''), 4200, 'bad');
+    if (btn) { btn.disabled = false; btn.textContent = oldBtn || '✨ 一键整理格式'; }
+    if (hint) hint.textContent = '';
+  }
+}
+
 function showFb(bank, q) {
   const k = kOf(bank, q), fb = $('fb');
   const st = answered(k) ? ANS[k] : null;
@@ -7699,7 +8000,7 @@ function showFb(bank, q) {
   };
   fb.innerHTML = `
     <div class="res">${st.ok ? '✅ 回答正确' : '❌ 回答错误'}</div>
-    <div class="ans">正确答案：<b>${ansOf(fk, q).join('') || '—'}</b>${hasFix(fk) ? ' <span class="mini-tag" title="这是你手动修正过的答案">已修正</span>' : ''}　你的选择：<b>${(st.sel || []).join('') || '—'}</b>　
+    <div class="ans">正确答案：<b>${_ansLabel(q, fk)}</b>${hasFix(fk) ? ' <span class="mini-tag" title="这是你手动修正过的答案">已修正</span>' : ''}　你的选择：<b>${_pickLabel(q, fk, st.sel)}</b>　
       <span class="muted">累计作答 ${st.tries || 1} 次 · 错 ${st.wrong || 0} 次 · 正确率 ${rateOf(st)}%</span></div>
     <div class="graderow" id="gradeRow">
       <span class="small muted">这题记得怎么样？</span>
@@ -7707,12 +8008,15 @@ function showFb(bank, q) {
       <span class="small muted" id="gradeHint"></span>
     </div>
     ${extra}
+    ${showExp ? expTidyBarHtml(fk) : ''}
     ${showExp
       ? richBox(fk, explainOf(fk, q), custom, '解析')
       : `<div class="exp muted">（已答对，解析已隐藏，可在「设置」中开启）</div>`}
     <div class="fbnext"><button class="btn primary" id="fbNext" title="和底部那个「下一题」一样（Enter 也行）">下一题 →</button>${(LAST_JUDGE && String(LAST_JUDGE.qid) === String(q.id)) ? '<button class="btn" id="fbUndo" title="把这道题恢复成没答过的样子">↩ 撤销上次回答</button>' : ''}</div>`;
   try { fbAutoHide(fb); } catch (e) {}
   if (showExp && typeof richBindAll === 'function') richBindAll(fb);   // 方案十：解析块就地可改
+  const tidyB = fb.querySelector('#aiTidyExp');
+  if (tidyB) tidyB.onclick = () => aiTidyExp(bank, q, fk, tidyB, fb.querySelector('#aiTidyHint'));
   uiOptLink(fb);                                                       // §3.6-P1⑤：解析里的 A/B/C/D 与选项联动
   /* 三档反馈：换档位只改这题的排期，不动对错次数 */
   const gRow = fb.querySelector('#gradeRow');
@@ -7822,6 +8126,7 @@ function renderGrid() {
 
   const body = $('gridBody');
   let done = 0, wrong = 0;
+  const dedTxt = (function(){ if (!SET.dedupe) return ''; try { const p = dedupPlan(bank); return p.removed ? ('　已过滤重复 ' + p.removed + ' 题') : '　重复过滤：开（没发现重复）'; } catch (e9) { return ''; } })();
   bank.questions.forEach(q => { const a = ANS[kOf(bank, q)]; if (a && !a.redo) done++; if (isWrongRec(a)) wrong++; });
 
   /* 题多的时候（几百题）只想看错题或没做的，这里给个筛子 */
@@ -7843,6 +8148,7 @@ function renderGrid() {
   try {
     reach = reach.filter(q => srcMatch(bank, q));
     if (QZ.subject) reach = reach.filter(q => qzHasSubject(bank, q));
+    if (SET.dedupe) reach = dedupArr(bank, reach);
   } catch (e) { reach = bank.questions; }
   const shown = [];
   reach.forEach(q => {
@@ -7857,7 +8163,7 @@ function renderGrid() {
   const LIM = Math.min(shown.length, GRID_LIM || 240);
   const dropTxt = reach.length === bank.questions.length ? ''
     : `　可刷 ${reach.length} 题（来源 / 科目筛掉了 ${bank.questions.length - reach.length} 题）`;
-  body.innerHTML = `<div class="sec-t">${esc(bank.title)}　共 ${bank.questions.length} 题${dropTxt}　${bankScoreText(bank)}　已答 ${done}　做错 ${wrong}${GRIDF === 'all' ? '' : '　（当前只显示 ' + shown.length + ' 题）'}</div>`
+  body.innerHTML = `<div class="sec-t">${esc(bank.title)}　共 ${bank.questions.length} 题${dropTxt}${dedTxt}　${bankScoreText(bank)}　已答 ${done}　做错 ${wrong}${GRIDF === 'all' ? '' : '　（当前只显示 ' + shown.length + ' 题）'}</div>`
     + (shown.length ? `<div class="grid">` + shown.slice(0, LIM).map(it => {
       const k = kOf(bank, it.q), a = ANS[k];
       const cls = 'gnum' + (isWrongRec(a) ? ' err' : (a ? ' done' : '')) + (String(it.q.id) === String(QZ.cur) ? ' cur' : '');
@@ -8410,7 +8716,9 @@ function undoPull() {
 function startReview(limit) {
   const cap = +srsCfg().daily || 0;                  // 0 = 不限
   const max = Math.min(limit && limit > 0 ? limit : 9999, cap || 9999);
-  const today = new Date().toISOString().slice(0, 10);
+  /* web196：日期必须按本机时区的「今天」算。以前用 toISOString（UTC），凌晨 0–8 点时 UTC 还停在前一天，
+     于是早上点「开始复习」会命中昨晚那份复习卷（day 相同），看起来就是「显示 45 道、点开还是昨天的 74 道」 */
+  const today = srsDayKey(Date.now());
   /* 同一天重复点「今日复习」：直接回到今天那份临时复习卷（只在内存里，不进套卷列表） */
   if (LIVE_PAPER && LIVE_PAPER.kind === 'review' && LIVE_PAPER.day === today) {
     go('#/bank/' + LIVE_PAPER.id); return;
@@ -8656,8 +8964,25 @@ function renderStats() {
   Object.keys(ANS).forEach(k => {
     const a = ANS[k]; if (!a) return;
     if (!a.ts) { undated++; return; }
+    if (a.redo) return;              /* 退回未答的不算（与下面三种口径同源，别一个含一个不含） */
     recN++; triesN += (a.tries || 1); if (a.ok) okN++;
   });
+  /* 三种正确率口径（2026-12-10）：以前只有一个「累计正确率」，其实那是「每道题只算最近一次」，
+     二刷答对会把之前的错抹掉，看着虚高。这里同时算「按次数」「首答」，三个一起给。 */
+  let accDone = 0, accOk = 0, accTries = 0, accWrong = 0, accFirst = 0;
+  Object.keys(ANS).forEach(k => {
+    const a = ANS[k];
+    if (!a || a.redo) return;
+    accDone++;
+    if (a.ok) accOk++;
+    accTries += (+a.tries || 0);
+    accWrong += (+a.wrong || 0);
+    if (a.ok && (a.wrong || 0) === 0 && (+a.tries || 0) <= 1) accFirst++;
+  });
+  const pctOf = (x, n) => (n ? Math.round(x / n * 100) : 0);
+  const accLast = pctOf(accOk, accDone);
+  const accByTry = accTries ? Math.round((accTries - accWrong) / accTries * 100) : 0;
+  const accFirstPct = pctOf(accFirst, accDone);
   const T = todayStats();
 
   const days = statsDaily(14);
@@ -8689,9 +9014,11 @@ function renderStats() {
       <button class="btn primary" id="mvEntry">📊 掌握度复盘</button>
     </div>
     <div class="stg">
-      <div class="stg-c"><b>${recN}</b><span>累计做题</span></div>
+      <div class="stg-c" title="有过作答记录的题数（不含「退回未答」的）"><b>${accDone}</b><span>做过 ${accDone} 题</span></div>
       <div class="stg-c"><b>${triesN}</b><span>累计作答</span></div>
-      <div class="stg-c"><b>${recN ? Math.round(okN / recN * 100) : 0}<i>%</i></b><span>累计正确率</span></div>
+      <div class="stg-c" title="每道题只算最近一次作答：二刷答对会把之前的错抹掉"><b>${accLast}<i>%</i></b><span>最近一次</span></div>
+      <div class="stg-c" title="按作答次数算：答错过的每一次都扣分（${accTries} 次作答 · 错 ${accWrong} 次）"><b>${accByTry}<i>%</i></b><span>按次数</span></div>
+      <div class="stg-c" title="第一次做这道题就答对的比例，最能代表真实水平"><b>${accFirstPct}<i>%</i></b><span>首答</span></div>
       <div class="stg-c"><b>${T.dNum}</b><span>今日已答</span></div>
       <div class="stg-c"><b>${T.streak}</b><span>连续天数</span></div>
       <button class="stg-c stg-go${dueN ? ' hot' : ''}" ${dueN ? 'data-act="review"' : 'disabled'} title="${dueN ? '开始今日复习' : '今天没有该复习的题'}"><b>${dueN}</b><span>待复习 <i>›</i></span></button>
@@ -9065,6 +9392,7 @@ function openSettings() {
   $('setExpOnOk').checked = SET.expOnOk;
   $('setAutoNext').checked = SET.autoNext;
   $('setShuffle').checked = SET.shuffle;
+  if ($('setDedupe')) $('setDedupe').checked = !!SET.dedupe;
   $('setFxConfetti').checked = SET.fxConfetti !== false;
   $('setFxNormalBank').checked = !!SET.fxNormalBank;
   if ($('setFocus')) $('setFocus').checked = !!SET.focus;
@@ -9257,6 +9585,7 @@ on('setSpeedSec', e => {
   if (SET.quizMode === 'speed') render();
 }, 'change');
 on('setShuffle', e => { SET.shuffle = e.target.checked; writeLS(LS.set, SET); QZ.order = null; render(); }, 'change');
+on('setDedupe', e => { SET.dedupe = e.target.checked; writeLS(LS.set, SET); render(); }, 'change');
 /* 庆祝开关（fx.js）：关掉时把正在放的彩带立刻收掉，别留在屏幕上 */
 on('setFxConfetti', e => {
   SET.fxConfetti = e.target.checked; writeLS(LS.set, SET);

@@ -5,6 +5,8 @@
   var host = null, bank = null;
   var sel = {}, F = { subj: [], type: [], state: [], knows: [], q: '' };
   var sortBy = 'def', view = 'list', cellW = 120, ai = true, fmt = 'html', note = 'ink';
+  /* 选项处理：none=原样 / shuffle=打乱并重标字母 / mask=打乱且不印字母（打印出来当新题做） */
+  var optMode = 'none';
   var press = null, suppressClick = false;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -117,8 +119,8 @@
       '<div class="exp-row"><span class="exp-lab">状态</span><span class="exp-chips" id="expState">' +
       chipsHtml('', [{ v: '', label: '全部' }, { v: 'undone', label: '未做' }, { v: 'done', label: '已做' }, { v: 'wrong', label: '错的' }]) + '</span></div>' +
       '<div class="exp-row"><span class="exp-lab">知识点</span><span class="exp-know">' +
-      '<input class="exp-kq" placeholder="输入知识点，AI 模糊匹配（可多选）">' +
-      '<label class="exp-ai"><input type="checkbox" checked class="exp-aick"> AI 模糊</label>' +
+      '<input class="exp-kq" placeholder="输入知识点（可勾相似度模糊，可多选）">' +
+      '<label class="exp-ai"><input type="checkbox" checked class="exp-aick"> 相似度</label>' +
       '<span class="exp-ksug"></span><span class="exp-kchips"></span></span></div>' +
       '<div class="exp-row"><input class="exp-sq" placeholder="题干 / 选项 / 解析里含有…">' +
       '<select class="exp-sort"><option value="def">默认顺序</option><option value="rate">错误率从高到低</option>' +
@@ -135,6 +137,11 @@
       '<div class="exp-foot">' +
       '<span class="exp-lab">格式</span><span class="exp-fmt"><button data-v="html" class="on">HTML</button><button data-v="pdf">PDF</button></span>' +
       '<span class="exp-lab">附注</span><span class="exp-note"><button data-v="none">无</button><button data-v="ink" class="on">题目批注</button><button data-v="board">白板手稿</button><select class="exp-board" hidden></select></span>' +
+      '<span class="exp-lab" title="只影响导出稿，不改题库里的题目">选项</span><span class="exp-optmode">' +
+        '<button data-v="none" class="on" title="保持原顺序、原字母">原样</button>' +
+        '<button data-v="shuffle" title="打乱选项顺序，按新顺序重新标 A/B/C/D">打乱</button>' +
+        '<button data-v="mask" title="打乱顺序，并且不印 A/B/C/D（打印出来自己做，圈选项就行；答案页按选项内容给）">打乱＋盖住字母</button>' +
+      '</span>' +
       '<label class="exp-ck"><input type="checkbox" class="exp-ans"> 带答案</label>' +
       '<label class="exp-ck"><input type="checkbox" class="exp-exp" checked> 带解析</label>' +
       '<button class="btn" id="expSelf" style="margin-left:auto" title="检查批注有没有进导出">自检</button>' +
@@ -160,6 +167,11 @@
       var b3 = ev.target.closest('button'); if (!b3) return;
       Array.prototype.forEach.call(this.children, function (x) { x.classList.remove('on'); });
       b3.classList.add('on'); fmt = b3.dataset.v;
+    };
+    host.querySelector('.exp-optmode').onclick = function (ev) {
+      var b5 = ev.target.closest('button'); if (!b5) return;
+      Array.prototype.forEach.call(this.children, function (x) { x.classList.remove('on'); });
+      b5.classList.add('on'); optMode = b5.dataset.v;
     };
     host.querySelector('.exp-note').onclick = function (ev) {
       var b4 = ev.target.closest('button'); if (!b4) return;
@@ -339,7 +351,26 @@
      web237：不再把整题换成一张「只有批注」的图（老版 bake 画了笔迹没画题目，
      导出就只剩墨迹）。现在永远输出真题干 + 选项 + 解析，笔迹作为绝对定位的
      透明 PNG 叠回同一个盒子里。 */
-  function blockHtml(r, i, withAns, withExp, noteMode) {
+  /* 选项顺序：按「题目 + 本次导出」定一个稳定的打乱（同一份导出里，答案和题目必须一致） */
+  var EXP_SEED = String(Date.now() % 100000);
+  function hashStr(t) {
+    var h = 2166136261, i;
+    for (i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function optOrder(q) {
+    var n = (q.options || []).length, a = [], i;
+    for (i = 0; i < n; i++) a.push(i);
+    if (n < 2) return a;
+    var seed = hashStr(String(q.id || q.stem || '') + '|' + EXP_SEED);
+    var rnd = function () { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+    for (i = n - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function blockHtml(r, i, withAns, withExp, noteMode, oMode) {
     var q = r.q, rec = null;
     try { rec = (window.INK && INK.inkRec) ? INK.inkRec(bank, q) : null; } catch (e) {}
     var png = null;
@@ -394,11 +425,32 @@
     if (q.group) h += '<div class="gstem"><b>共用题干：</b>' + esc(q.group) + '</div>';
     h += '<div class="stem">' + esc(q.stem || '') + '</div>';
     h += '<div class="opts">';
-    (q.options || []).forEach(function (o, j) {
-      h += '<div class="opt"><span class="k">' + 'ABCDEFGHIJKL'[j] + '</span><span>' + esc(o) + '</span></div>';
+    var ord = (oMode && oMode !== 'none') ? optOrder(q) : (q.options || []).map(function (o, j) { return j; });
+    ord.forEach(function (oj, jj) {
+      var L = 'ABCDEFGHIJKL'[jj];
+      /* mask：字母留位置但不显示（打印出来看到的是空白，圈选项就行） */
+      var k = (oMode === 'mask')
+        ? '<span class="k" style="visibility:hidden">' + L + '</span>'
+        : '<span class="k">' + L + '</span>';
+      h += '<div class="opt">' + k + '<span>' + esc(q.options[oj]) + '</span></div>';
     });
     h += '</div>';
-    if (withAns) h += '<div class="exp" style="border-left-color:var(--primary)">答案：' + esc((q.answer || []).join('')) + '</div>';
+    if (withAns) {
+      var ansIdx = (q.answer || []).map(function (L2) { return 'ABCDEFGHIJKL'.indexOf(String(L2).toUpperCase()); })
+        .filter(function (x) { return x >= 0; });
+      var ansTxt;
+      if (oMode === 'mask') {
+        ansTxt = ansIdx.map(function (ai) { return esc(q.options[ai] || ''); }).join(' / ') || '（无）';
+      } else if (oMode === 'shuffle') {
+        var pos = ansIdx.map(function (ai) { return 'ABCDEFGHIJKL'[ord.indexOf(ai)]; }).filter(function (x) { return x && x !== 'undefined'; }).sort();
+        ansTxt = esc(pos.join('')) || '（无）';
+      } else {
+        ansTxt = esc(ansIdx.map(function (ai) { return 'ABCDEFGHIJKL'[ai]; }).join('')) || '（无）';
+      }
+      h += '<div class="exp" style="border-left-color:var(--primary)">答案：' + ansTxt +
+        (oMode && oMode !== 'none' ? '　<span style="font-size:11px;color:#94a3b8">（选项顺序已打乱，解析里提到的 A/B/C 仍按原题顺序）</span>' : '') +
+        '</div>';
+    }
     if (withExp && q.explain) h += '<div class="exp">' + esc(q.explain) + '</div>';
     h += '</div>';
     if (geo) {
@@ -430,6 +482,14 @@
       '.qwrap .inkimg{position:absolute;pointer-events:none;max-width:none;z-index:2}',
       '.qwrap .qhead{flex-wrap:wrap;gap:6px}',
       '.doc .opts{margin-top:10px}',
+      /* 打印稿强制黑字白底：深色主题下 .opt .k 是浅色字，浏览器默认又不打印背景，
+         纸上就成了白底浅字，看着像「字母被盖住」 */
+      '.doc .qcard,.doc .qwrap>.card{background:#fff!important;color:#0f172a!important;border-color:#d5dbe6!important}',
+      '.doc .stem,.doc .gstem,.doc .qno,.doc .opt span{color:#0f172a!important}',
+      '.doc .opt{background:#fff!important;border:1px solid #d5dbe6!important;color:#0f172a!important}',
+      '.doc .opt .k,.doc .opt .k *{background:#eef2f8!important;color:#0f172a!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
+      '.doc .exp{background:#fff!important;color:#0f172a!important}',
+      '.doc .k{opacity:1!important}',
       '.wpage{break-inside:avoid;page-break-inside:avoid;margin:0 0 6mm}',
       '.wpage>img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}',
       '.wcap{font-size:12px;color:var(--sub,#64748b);margin:0 0 4px}'
@@ -466,7 +526,8 @@
     var fsCls = (db.className.match(/\bfs-[a-z]+\b/) || [''])[0];
     /* 用站点自己的样式表，导出的题目排版和答题页一模一样（批注才对得上位置） */
     var css = docCss(!!opt.paged);
-    var body = rs.map(function (r, i) { return blockHtml(r, i, withAns, withExp, noteMode); }).join('\n');
+    var oMode = opt.optMode != null ? opt.optMode : optMode;
+    var body = rs.map(function (r, i) { return blockHtml(r, i, withAns, withExp, noteMode, oMode); }).join('\n');
     var wb = '';
     if (noteMode === 'board') {
       var sel1 = host && host.querySelector('.exp-board'), bid = sel1 && sel1.value;
@@ -723,7 +784,7 @@
     var withAns = !!(ansEl && ansEl.checked);
     var withExp = expEl ? !!expEl.checked : true;
     var html = '';
-    try { html = docHtml(rs, { ans: withAns, exp: withExp, paged: fmt === 'pdf' }); } catch (e) {
+    try { html = docHtml(rs, { ans: withAns, exp: withExp, paged: fmt === 'pdf', optMode: optMode }); } catch (e) {
       try { console.error('[exp] docHtml failed', e); } catch (e2) {}
       try { window.__expErr = String((e && e.stack) || e); } catch (e5) {}
       try { toast2('导出失败：' + ((e && e.message) || e), 3200, 'bad'); } catch (e3) {}
@@ -731,7 +792,7 @@
     }
     if (!html) { try { toast2('导出内容为空（批注数据可能异常）', 2600, 'bad'); } catch (e4) {} return; }
     var title = (bank && bank.title) || '题目导出';
-    var meta = metaStr(rs, withAns, withExp, note);
+    var meta = metaStr(rs, withAns, withExp, note) + (optMode === 'shuffle' ? '　选项已打乱' : optMode === 'mask' ? '　选项已打乱·字母已隐藏' : '');
     if (fmt === 'pdf') {
       toast2('正在排版 ' + rs.length + ' 题…', 1200);
       printPaged(html, title, meta);
@@ -826,5 +887,5 @@
     return fr;
   }
 
-  window.EXP = { selfTest: selfTest, open: open, close: close, paginateTest: paginateTest, doExport: doExport };
+  window.EXP = { selfTest: selfTest, open: open, close: close, paginateTest: paginateTest, doExport: doExport, docHtml: docHtml, setOptMode: function (m) { optMode = m || 'none'; } };
 })();

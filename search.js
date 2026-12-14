@@ -11,7 +11,7 @@
   /* 题目二级：搜题文字的范围：题干 / 选项 / 解析 / 全部 */
   var QSCOPE = 'all';
   var MODE_CHIPS = [['all', '全部'], ['stem', '题干'], ['opts', '选项'], ['exp', '解析']];
-  var AIF = false;                    /* ✨ AI 模糊相似度（把本地前 30 条交给模型重排） */
+  var AIF = false;                    /* ✨ 相似度（本地 QSIM/向量重排；没填向量模型就靠本地算） */
   var QSEEN = {}, QREADY = false, Q_SIG = '', AI_TOKEN = 0;
 
   /* ---------- 数据 ---------- */
@@ -450,7 +450,7 @@
     sub.appendChild(sp0);
     var hintTop = el('i', null, ''); hintTop.id = 'gsAiHint'; hintTop.style.cssText = 'font-style:normal;font-size:11px;color:color-mix(in srgb,var(--text,#0f172a) 50%,transparent);align-self:center;margin-right:4px';
     sub.appendChild(hintTop);
-    var aiTop = el('span', 'ai' + (AIF ? ' on' : ''), '✨ AI 相似度');
+    var aiTop = el('span', 'ai' + (AIF ? ' on' : ''), '✨ 相似度');
     aiTop.id = 'gsAi';
     aiTop.title = '用向量相似度排序（设置里填了「向量模型」就走 /embeddings；没填就用本地字符向量，不联网）';
     aiTop.onclick = function () { AIF = !AIF; aiTop.classList.toggle('on', AIF); run(); };
@@ -971,7 +971,7 @@
       if (token !== AI_TOKEN) return;
       if (!ord) { if (hint) hint.textContent = '相似度没跑起来，用关键词结果'; return; }
       SCORES = sm || null;
-      if (hint) hint.textContent = (how === 'ai') ? 'AI 相似度排序' : '本地相似度排序（设置里没填向量模型）';
+      if (hint) hint.textContent = (how === 'ai') ? '向量相似度排序' : '本地相似度排序（设置里没填向量模型）';
       paintList(ord, true);
     });
   }

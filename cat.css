@@ -384,3 +384,7 @@ body.nbm { user-select: none; -webkit-user-select: none; }
   .nb-table .nb-dtext{max-width:46vw;white-space:normal;line-height:1.35}
   .nb-table .nb-dacts .btn:not(.primary){display:none}
 }
+
+/* 学习统计卡片底部：三种正确率口径（2026-12-10） */
+.vd-accn{margin:8px 2px 2px;font-size:11.5px;line-height:1.5;color:color-mix(in srgb,var(--text,#0f172a) 60%,transparent)}
+.vd-accn b{font-weight:600;color:color-mix(in srgb,var(--text,#0f172a) 82%,transparent)}

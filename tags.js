@@ -1094,7 +1094,7 @@
       + '<span class="mini-tag">已打标签的题 ' + st.tagged + '/' + st.total + '</span>'
       + (q ? '<span class="mini-tag">搜到 ' + showRows.length + ' 个</span>' : '')
       + '<span class="tag-rowsearch"><input class="inp" id="tagRowQ" type="text" placeholder="🔍 搜考点" value="' + esc(TAG_VIEW.q || '') + '"></span>'
-      + '<button class="btn tiny" id="tagRowAi" title="AI 模糊：用口语描述考点（比如「喘不上气那种」），AI 从词表里挑最接近的">✨ AI 模糊</button>'
+      + '<button class="btn tiny" id="tagRowAi" title="相似度：用口语描述考点（比如「喘不上气那种」），按字面相似度从词表里挑最接近的">✨ 相似度</button>'
       + '<span class="spacer-grow"></span>'
       + '<button class="btn tiny primary" data-act="tagweak"' + (weak.keys.length ? '' : ' disabled') + '>刷最弱的 3 个考点</button>'
       + '<button class="btn tiny" data-act="tagvocab">管理考点词表</button>'
@@ -1187,7 +1187,7 @@
   }
   /* 范围选择：只处理某一个题库（第 4 条需求：给单独题库一键分类） */
   function bankScopeHtml(id) {
-    /* 第 2 条：题库选择器改成「可输入搜索 + AI 模糊」的小组件（cat.js 的 bankPickerHtml）。
+    /* 第 2 条：题库选择器改成「可输入搜索 + 相似度匹配」的小组件（cat.js 的 bankPickerHtml）。
        同时留一个隐藏 input（id 不变），原来读 .value 的代码一行都不用改。 */
     if (typeof bankPickerHtml === 'function') {
       return '<span class="bpick-slot">' + bankPickerHtml(id, '', { all: true, allLabel: '全部题库' })
@@ -1213,27 +1213,21 @@
     });
   }
   /* 第 7 条：标签搜索支持 AI 模糊 —— 把口语描述交给 AI，从现有考点词表里挑 1–3 个最接近的。
-     只发描述 + 词表，不发题目内容。 */
+     第 7 条：标签搜索相似度匹配——按字面相似度从现有考点词表里挑 1–3 个最接近的。 */
   function aiPickTags(text, pool, cb) {
     var t = String(text || '').trim();
-    if (!t || t.length < 2 || !pool || !pool.length || typeof aiChat !== 'function') { cb([]); return; }
-    var list = pool.slice(0, 400).join('、');
-    var msg = [
-      { role: 'system', content: '你只输出一个 JSON 对象：{"picks":["考点名"]}。只能从候选里挑，挑 1–3 个最接近的；一个都不像就 {"picks":[]}。不要解释。' },
-      { role: 'user', content: '候选考点：' + list + '\n\n用户描述：' + t }
-    ];
-    var done = false;
-    var fin = function (arr) { if (done) return; done = true; cb(arr); };
-    try {
-      Promise.resolve(aiChat(msg, function () { })).then(function (out) {
-        var m = String(out || '').match(/\{[\s\S]*\}/);
-        if (!m) return fin([]);
-        var j;
-        try { j = JSON.parse(m[0]); } catch (e) { return fin([]); }
-        fin((j.picks || []).filter(function (x) { return pool.indexOf(x) >= 0; }).slice(0, 3));
-      }).catch(function () { fin([]); });
-    } catch (e) { fin([]); }
-    setTimeout(function () { fin([]); }, 20000);   /* 网络慢别一直转 */
+    if (!t || t.length < 2 || !pool || !pool.length) { cb([]); return; }
+    /* 相似度：按字面相似度从考点词表里挑最像的几个（不扩展词、不调用 AI） */
+    if (window.QSIM) {
+      var scored = pool.map(function (p) { return { p: p, s: QSIM.score(t, p) }; })
+        .filter(function (x) { return x.s >= 0.45; })
+        .sort(function (a, b) { return b.s - a.s; })
+        .slice(0, 3).map(function (x) { return x.p; });
+      cb(scored);
+      return;
+    }
+    cb([]);
+    return;
   }
   function aiBoxHtml() {
     var banks = [];
@@ -2082,25 +2076,25 @@
         if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') { e.preventDefault(); clearTimeout(TAG_Q_T); applyQ(); }
       });
-      /* 第 7 条：AI 模糊搜考点。点按钮 → 拿输入里的话去词表里找最接近的考点 */
+      /* 第 7 条：相似度搜考点。点按钮 → 拿输入里的话按字面相似度在词表里找最接近的考点 */
       var aiQBtn = host.querySelector('#tagRowAi');
       if (aiQBtn) {
         aiQBtn.addEventListener('click', function () {
           var txt = String(qEl.value || '').trim();
           if (txt.length < 2) { if (typeof toast === 'function') toast('先写一句描述，比如「喘不上气那种」', 2000); qEl.focus(); return; }
           var pool = TAGV.filter(function (t) { return BASIC_TAGS.indexOf(t) < 0; });
-          aiQBtn.textContent = '✨ 问 AI…';
+          aiQBtn.textContent = '相似度中…';
           aiQBtn.disabled = true;
           aiPickTags(txt, pool, function (picks) {
             var b2 = document.getElementById('tagRowAi');
-            if (b2) { b2.textContent = '✨ AI 模糊'; b2.disabled = false; }
-            if (!picks || !picks.length) { if (typeof toast === 'function') toast('AI 没从词表里找到接近的考点，换个说法试试', 2400); return; }
+            if (b2) { b2.textContent = '✨ 相似度'; b2.disabled = false; }
+            if (!picks || !picks.length) { if (typeof toast === 'function') toast('相似度没从词表里找到接近的考点，换个说法试试', 2400); return; }
             TAG_VIEW.q = picks[0];
             TAG_VIEW.tag = '';
             TAG_VIEW.page = 1;
             statsRerender();
             var more = picks.slice(1);
-            if (typeof toast === 'function') toast('AI 选：' + picks[0] + (more.length ? '（还有：' + more.join('、') + '）' : ''), 3000);
+            if (typeof toast === 'function') toast('相似度选：' + picks[0] + (more.length ? '（还有：' + more.join('、') + '）' : ''), 3000);
           });
         });
       }

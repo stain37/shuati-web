@@ -919,7 +919,7 @@
         '</div>' +
         '<div id="mpGrp">' +
           '<div class="mp-ghead"><input id="mpGQ" placeholder="搜组名 / 组里的题…" autocomplete="off">' +
-            '<button id="mpGQai" title="AI 模糊：拆字 / 错别字也能找到">✨</button>' +
+            '<button id="mpGQai" title="相似度搜索：拆字 / 少量错别字也能找到">✨</button>' +
             '<button id="mpGSel" title="多选：批量复制 / 删除">☑</button>' +
             '<button id="mpGDupCur" title="复制当前组">⧉</button>' +
             '<button id="mpGNew" title="以当前题新建一组">＋</button>' +
@@ -2626,7 +2626,7 @@ function bindShell() {
     closeNoteEd(); render();
   }
 
-  /* ---------- 搜索器（web330）：✨ AI 模糊 + 按类型分组 + 键盘上下选 ---------- */
+  /* ---------- 搜索器（web330）：✨ 相似度 + 按类型分组 + 键盘上下选 ---------- */
   var SR = { rows: [], idx: -1, ai: false, type: 'all' };
   var SR_SYN = [['心梗', '心肌梗死'], ['心衰', '心力衰竭'], ['呼衰', '呼吸衰竭'], ['肾衰', '肾功能衰竭'], ['脑梗', '脑梗死'],
     ['甲亢', '甲状腺功能亢进'], ['甲减', '甲状腺功能减退'], ['激素', '糖皮质激素'], ['抗生', '抗生素'], ['利尿', '利尿剂'],
@@ -2642,40 +2642,12 @@ function bindShell() {
     return i >= need.length;
   }
   var SR_AI_WORDS = [];
-  /* ✨ AI 模糊：让模型把关键词扩成同义说法/常见错别字，再拿这些词去搜（没配模型就退回本地同义词表） */
-  function srAiExpand(kw, done) {
-    kw = String(kw || '').trim();
-    if (!kw) { SR_AI_WORDS = []; if (done) done(); return; }
-    var finish = function (words) {
-      SR_AI_WORDS = (words || []).filter(function (w0) { return w0 && String(w0).length > 0; }).slice(0, 10);
-      if (done) done();
-    };
-    var ready = false; try { ready = !!(typeof aiReady === 'function' && aiReady()); } catch (e0) {}
-    if (!ready || typeof aiChat !== 'function') { finish([]); return; }
-    var ctl = null; try { ctl = { signal: (new AbortController()).signal }; } catch (e1) { ctl = null; }
-    var p = null;
-    try {
-      p = aiChat([
-        { role: 'system', content: '你是医学考试题库的搜索助手。把用户输入的关键词扩展成 4–8 个可能出现在题干或解析里的同义词、简称、常见错别字，只输出一行 JSON：{"words":["…"]}，不要解释。' },
-        { role: 'user', content: kw }
-      ], null, ctl ? ctl.signal : null, { stream: false, temp: 0.2, maxTokens: 260 });
-    } catch (e2) { finish([]); return; }
-    var to = setTimeout(function () { finish([]); }, 15000);
-    Promise.resolve(p).then(function (txt) {
-      clearTimeout(to);
-      var m = String(txt || '').match(/\{[\s\S]*\}/);
-      var words = [];
-      if (m) { try { words = (JSON.parse(m[0]).words || []); } catch (e3) {} }
-      finish(words);
-    }, function () { clearTimeout(to); finish([]); });
-  }
+  /* ✨ 相似度：让模型把关键词扩成同义说法/常见错别字，再拿这些词去搜（没配模型就退回本地同义词表） */
+  /* 相似度搜索：不再调用模型扩展同义词（srAiExpand 保留为空壳，避免旧引用报错） */
+  function srAiExpand(kw, done) { SR_AI_WORDS = []; if (done) done(); }
   function srAlts(qq) {
-    var out = [qq];
-    if (SR.ai) SR_AI_WORDS.forEach(function (w0) { var w1 = srHay(w0); if (w1 && out.indexOf(w1) < 0) out.push(w1); });
-    SR_SYN.forEach(function (p) {
-      if (p.indexOf(qq) >= 0 || qq.indexOf(p[0]) >= 0) p.forEach(function (a) { if (out.indexOf(a) < 0) out.push(a); });
-    });
-    return out;
+    /* 不扩展：只按用户输入本身算相似度（同义词表 / AI 扩展词都不再用） */
+    return [qq];
   }
   function srScore(text, q, ai) {
     var h = srHay(text), qq = srHay(q);
@@ -2683,32 +2655,11 @@ function bindShell() {
     var at = h.indexOf(qq);
     if (at >= 0) return 1000 - Math.min(at, 400);
     if (!ai) return 0;
-    var alts = srAlts(qq), best = 0;
-    alts.forEach(function (a) {
-      var k = h.indexOf(a);
-      if (k >= 0) best = Math.max(best, 700 - Math.min(k, 200));
-    });
-    if (best) return best;
-    var grams = [];
-    for (var j = 0; j + 2 <= qq.length; j++) grams.push(qq.substr(j, 2));
-    if (grams.length) {
-      var hit = grams.filter(function (g) { return h.indexOf(g) >= 0; }).length;
-      if (hit === grams.length) return 420 + hit * 6;
-      if (hit >= Math.max(1, Math.ceil(grams.length * 0.6))) return 240 + hit * 8;
+    /* ✨ 相似度：按查询与文本的字面相似度打分（QSIM，≥0.55 才算命中） */
+    if (window.QSIM) {
+      var s0 = QSIM.score(q, text);
+      if (s0 >= 0.55) return Math.round(s0 * 900);
     }
-    if (srSub(qq, h)) return 140;
-    var seen = {}, uniq = 0, cov = 0;
-    for (var c = 0; c < qq.length; c++) {
-      var ch = qq.charAt(c);
-      if (seen[ch]) continue;
-      seen[ch] = 1; uniq++;
-      if (h.indexOf(ch) >= 0) cov++;
-    }
-    if (!uniq) return 0;
-    if (cov === uniq) return 90;
-    /* 错别字：最多差一个字，其余字都对得上也算命中（如「麦式点」→「麦氏点」） */
-    if (cov >= 2 && cov >= uniq - 1 && cov / uniq >= 0.6) return 72 + cov;
-    if (uniq >= 3 && cov / uniq >= 0.75) return 50;
     return 0;
   }
   function srBody(n) {
@@ -2790,14 +2741,8 @@ function bindShell() {
     if (!qq) return esc(t);
     var at = t.toLowerCase().indexOf(qq.toLowerCase());
     if (at < 0) {
-      if (!ai) return esc(t);
-      var alts = srAlts(srHay(qq));
-      for (var i = 1; i < alts.length; i++) {
-        var p = srHay(t).indexOf(alts[i]);
-        if (p < 0) continue;
-        /* 模糊命中不做精确定位，直接把整行标亮 */
-        return '<b class="hi">' + esc(t) + '</b>';
-      }
+      /* 相似度命中时不做精确定位，直接把整行标亮 */
+      if (ai && window.QSIM && QSIM.hit(qq, t)) return '<b class="hi">' + esc(t) + '</b>';
       return esc(t);
     }
     return esc(t.slice(0, at)) + '<b class="hi">' + esc(t.slice(at, at + qq.length)) + '</b>' + esc(t.slice(at + qq.length));
@@ -2811,16 +2756,12 @@ function bindShell() {
     var sel2 = $('#mpFindType');
     SR.type = sel2 ? sel2.value : 'all';
     if (!String(q || '').trim()) { pop.classList.remove('show'); pop.innerHTML = ''; SR.rows = []; SR.idx = -1; return; }
-    /* ✨ AI 模糊：第一次搜这个词时问模型要同义说法/错别字，回来用这些词再搜一遍 */
-    if (SR.ai && SR.aiKw !== String(q || '').trim()) {
-      SR.aiKw = String(q || '').trim(); SR_AI_WORDS = [];
-      srAiExpand(SR.aiKw, function () { try { findRun(); } catch (eA) {} });
-    }
-    if (!SR.ai) SR.aiKw = '';
+    /* 相似度：本地同步算，不发任何请求、不扩展词 */
+    SR_AI_WORDS = [];
     var rows = findRows(q, SR.ai, SR.type);
     if (!rows.length) {
       SR.rows = []; SR.idx = -1;
-      pop.innerHTML = '<div class="fgrp">没有匹配' + (SR.ai ? '（AI 扩展：' + (SR_AI_WORDS.join(' / ') || '无') + '）' : '，试试点 ✨ 开 AI 模糊') + '</div>';
+      pop.innerHTML = '<div class="fgrp">没有匹配' + (SR.ai ? '（相似度没够高的，换个说法试试）' : '，试试点 ✨ 开相似度') + '</div>';
       findPopPos(inp);
       pop.classList.add('show');
       return;
@@ -2838,9 +2779,7 @@ function bindShell() {
     var flat = [];
     order.forEach(function (k) { flat = flat.concat(groups[k]); });
     SR.rows = flat; SR.idx = 0;
-    var aiHead = (SR.ai && SR_AI_WORDS.length)
-      ? '<div class="fgrp fai">✨ AI 扩展：' + esc(SR_AI_WORDS.join(' / ')) + '</div>'
-      : (SR.ai ? '<div class="fgrp fai">✨ AI 模糊：已开（模型没配或没回话，先用本地同义词）</div>' : '');
+    var aiHead = SR.ai ? '<div class="fgrp fai">✨ 相似度：按查询与文本的字面相似度匹配（不扩展词、不调用 AI）</div>' : '';
     pop.innerHTML = aiHead + order.map(function (k) {
       return '<div class="fgrp">' + SR_KIND_NAME[k] + ' · ' + groups[k].length + (moreK[k] ? '（还有 ' + moreK[k] + ' 条）' : '') + '</div>' + groups[k].map(function (r) {
         var i = flat.indexOf(r);
@@ -3383,7 +3322,7 @@ function bindShell() {
       var f = document.createElement('div');
       f.id = 'mpFind';
       f.innerHTML = '<input id="mpFindQ" placeholder="搜这张图：题干 / 考点 / 笔记 / 资料" autocomplete="off">' +
-        '<button type="button" id="mpFindAi" title="AI 模糊：错别字 / 近义 / 只记得几个字也能搜">✨</button>' +
+        '<button type="button" id="mpFindAi" title="相似度搜索：只记得几个字 / 少量错别字也能找到">✨</button>' +
         '<select id="mpFindType" title="只搜某一类">' +
           '<option value="all">全部</option><option value="q">题目</option>' +
           '<option value="tag">考点</option><option value="note">笔记</option><option value="file">资料</option></select>' +
@@ -4859,7 +4798,7 @@ function bindShell() {
     if (gqa) gqa.onclick = function (e) {
       e.stopPropagation();
       var on = gqa.classList.toggle('on');
-      gqa.title = on ? 'AI 模糊：开（拆字 / 错别字 / 近义都能搜到）' : 'AI 模糊：拆字 / 错别字也能找到';
+      gqa.title = on ? '相似度搜索：开（按字面相似度排）' : '相似度搜索：拆字 / 少量错别字也能找到';
       renderGrp();
     };
     var gsc = $('#mpGScope'); if (gsc) gsc.onchange = function () { renderGrp(); };
@@ -5228,7 +5167,7 @@ function bindShell() {
         '<button type="button" class="mp-kico" id="mpKpFull" title="局部全屏">⤢</button>' +
         '<button type="button" class="mp-kico" id="mpKpX" title="关闭">✕</button></div>' +
         '<div class="mp-kpq"><input id="mpKpQ" placeholder="在这几道题里找：题干 / 选项 / 解析">' +
-        '<button type="button" class="mp-kbtn" id="mpKpQai" title="AI 模糊：拆字 / 近义 / 错别字">✨</button>' +
+        '<button type="button" class="mp-kbtn" id="mpKpQai" title="相似度搜索：拆字 / 少量错别字">✨</button>' +
         '</div>' +
         '<div class="mp-kpl" id="mpKpList"></div>' +
         '<div class="mp-kpp"><button type="button" class="mp-kbtn" id="mpKpPrev">‹</button>' +
@@ -5275,7 +5214,7 @@ function bindShell() {
     var kqa = $('#mpKpQai');
     if (kqa) kqa.onclick = function () {
       var on = kqa.classList.toggle('on');
-      kqa.title = on ? 'AI 模糊：开（拆字 / 错别字 / 近义都能搜到）' : 'AI 模糊：拆字 / 近义 / 错别字';
+      kqa.title = on ? '相似度搜索：开（按字面相似度排）' : '相似度搜索：拆字 / 少量错别字';
       kpPaint();
     };
     $('#mpKpPrev').onclick = function () { if (KP.page > 0) { KP.page--; kpPaint(); } };
