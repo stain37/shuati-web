@@ -75,7 +75,9 @@
     open: false, scope: 'bank', mode: 'q', text: '',
     abort: null, seq: 0, note: '',
     items: [], all: [], idx: 0, total: 0, aiBusy: false,
-    filter: true          /* 只显示相似度 ≥ MIN_PCT 的（可关掉看全部候选） */
+    filter: true,         /* 只显示相似度 ≥ MIN_PCT 的（可关掉看全部候选） */
+    dedupe: true,         /* 自动清重（默认开）：同一道题只留最像的那一条，清完再交给 AI 挑 */
+    raw: [], removed: 0
   };
 
   /* ---------- 文本与相似度 ---------- */
@@ -160,6 +162,7 @@
     var curG = grams(normText(cur));
     var curV = vec(curG);
     var curTags = tagSetOf(cur, bankId);
+    var curSig = dedupSig(cur);
 
     /* 全局 IDF：越稀有的 2-gram 越值钱 */
     var df = Object.create(null), total = pool.length;
@@ -175,6 +178,7 @@
     for (var i = 0; i < pool.length; i++) {
       var it = pool[i];
       if (String(it.q.id) === String(cur.id) && it.bank.id === bankId) continue;
+      if (sameAsCur(it.q, curSig)) continue;
       var sim = cosine(curV, vecs[i], idf);
       var tj = jaccard(curTags, tagSetOf(it.q, it.bank.id));
       var bonus = 0;
@@ -287,6 +291,7 @@
       + '<b class="simr-title">相似题</b>'
       + '<span class="simr-count" id="simrCount"></span>'
       + '<span class="simr-grow"></span>'
+      + '<label class="simr-scope" title="同一道题（题干 + 答案相同）只留最像的一条；清完再交给 AI 挑"><input type="checkbox" id="simDedupe" checked> 自动清重</label>'
       + '<label class="simr-scope"><input type="checkbox" id="simFilter" checked> 只显示 ≥' + MIN_PCT + '%</label>'
       + '<label class="simr-scope"><input type="checkbox" id="simAll"> 也找别的题库</label>'
       + '<button type="button" class="btn tiny" id="simRefresh" title="丢掉这道题上次的缓存，重新算一遍（会重新问一次 AI）">↻ 重新算一次</button>'
@@ -352,6 +357,19 @@
       renderAll();
       paintCount();
     });
+    var db = m.querySelector('#simDedupe');
+    if (db) db.addEventListener('change', function (e) {
+      S.dedupe = !!e.target.checked;
+      var amap = aiMapOf();
+      buildAll();
+      applyAiMap(amap);
+      S.idx = 0;
+      applyFilter();
+      paintCount();
+      renderAll();
+      cachePut(qkeyOf(), S.all, S.all.some(function (it) { return !!it.ai; }));
+      el.note.textContent = (S.dedupe ? '自动清重：已经去掉 ' + S.removed + ' 道重复题（题干 + 答案相同）' : '已关闭自动清重，重复题会一起显示');
+    });
     document.addEventListener('keydown', onKey, true);
     return m;
   }
@@ -365,6 +383,62 @@
     /* 面板开着的时候别让答题页的 A–H / Enter 快捷键生效 */
     var tag = (e.target && e.target.tagName) || '';
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.metaKey && !e.ctrlKey) e.stopPropagation();
+  }
+
+  /* ---------- 自动清重（默认开）：先清重，再显示 / 再交给 AI 挑 ---------- */
+  function dedupSig(q) {
+    var s = String((q && q.stem) || '');
+    s = s.replace(/[\s\u3000]+/g, '').replace(/[，。、；：？！,.;:!?“”\"'‘’（）()【】\[\]《》<>~…—-]/g, '').toLowerCase();
+    if (!s) s = 'id:' + ((q && q.id) != null ? q.id : '');
+    return s;
+  }
+  function dedupeList(list) {
+    var seen = Object.create(null), out = [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var sig = dedupSig(it.q) + '|' + String((it.q && it.q.answer) || '').replace(/,/g, '');
+      if (seen[sig]) continue;
+      seen[sig] = 1;
+      out.push(it);
+    }
+    return out;
+  }
+  /* 和当前题「基本一样」的候选（题干归一化后相同，或一句包含另一句且长度接近）不作为相似题 */
+  function sameAsCur(q, curSig) {
+    if (!curSig) return false;
+    var s = dedupSig(q);
+    if (s === curSig) return true;
+    if (s.length < 8 || curSig.length < 8) return false;
+    var lo, hi;
+    if (s.indexOf(curSig) >= 0) { lo = curSig.length; hi = s.length; }
+    else if (curSig.indexOf(s) >= 0) { lo = s.length; hi = curSig.length; }
+    else return false;
+    return (lo / hi) >= 0.8;
+  }
+  function aiMapOf() {
+    var m = Object.create(null);
+    (S.all || []).forEach(function (it) {
+      if (it && it.ai) m[it.bank.id + '#' + it.q.id] = { why: it.why || '' };
+    });
+    return m;
+  }
+  function applyAiMap(map) {
+    if (!map) return;
+    var head = [], rest = [];
+    S.all.forEach(function (it) {
+      var w = map[it.bank.id + '#' + it.q.id];
+      if (w) { it.ai = true; it.why = w.why; head.push(it); } else rest.push(it);
+    });
+    if (head.length) S.all = head.concat(rest);
+  }
+  /* 本地算一遍全部候选（未过滤），按开关决定是否清重 */
+  function buildAll() {
+    var isText = S.mode === 'text';
+    var raw = (isText ? rankText(S.text, S.scope) : rank(S.curQ, S.bankId, S.scope)) || [];
+    S.raw = raw;
+    S.all = S.dedupe ? dedupeList(raw) : raw.slice();
+    S.removed = raw.length - S.all.length;
+    S.total = S.all.length;
   }
 
   /* 过滤只影响「显示」，候选池始终是全部；AI 精排挑中的那几条永远保留 */
@@ -382,11 +456,13 @@
     if (!el.count) return;
     var n = S.items.length, t = (S.all || []).length;
     var aiN = S.items.filter(function (it) { return !!it.ai; }).length;
+    var dz = (S.dedupe && S.removed > 0) ? (' · 自动清重 ' + S.removed + ' 道重复') : '';
     if (!n) { el.count.textContent = t ? '这一批候选都低于 ' + MIN_PCT + '%（可取消勾选看全部）' : ''; return; }
-    if (!S.filter) { el.count.textContent = '共 ' + n + ' 道候选（未过滤）'; return; }
+    if (!S.filter) { el.count.textContent = '共 ' + n + ' 道候选（未过滤）' + dz; return; }
     el.count.textContent = '显示 ' + n + ' 道'
       + (aiN ? '（含 AI 推荐 ' + aiN + ' 道）' : '（相似度 ≥ ' + MIN_PCT + '%）')
-      + (t > n + aiN ? '，另有 ' + (t - n) + ' 道更远已隐藏' : '');
+      + (t > n + aiN ? '，另有 ' + (t - n) + ' 道更远已隐藏' : '')
+      + dz;
   }
 
   function paint() {
@@ -395,8 +471,7 @@
     try { bank = bankById(S.bankId); } catch (e) {}
     var isText = S.mode === 'text';
 
-    S.all = (isText ? rankText(S.text, S.scope) : rank(S.curQ, S.bankId, S.scope)) || [];
-    S.total = S.all.length;
+    buildAll();
     S.idx = 0;
     applyFilter();
     paintCount();
@@ -702,13 +777,28 @@
     if (cbAll) cbAll.checked = true;
     var cbF = m.querySelector('#simFilter');
     if (cbF) cbF.checked = !!S.filter;
+    var cbD = m.querySelector('#simDedupe');
+    if (cbD) cbD.checked = !!S.dedupe;
 
     var key = qkeyOf();
     var hit = cacheGet(key);
     var restored = hit ? cacheRestore(hit) : null;
+    if (restored && S.mode !== 'text' && S.curQ) {
+      var cs0 = dedupSig(S.curQ);
+      restored = restored.filter(function (it) { return !sameAsCur(it.q, cs0); });
+      if (!restored.length) restored = null;
+    }
     if (restored) {
-      S.all = restored;
-      S.total = restored.length;
+      S.raw = restored.slice();
+      if (S.dedupe) {
+        var d0 = dedupeList(restored);
+        S.removed = restored.length - d0.length;
+        S.all = d0;
+      } else {
+        S.removed = 0;
+        S.all = restored;
+      }
+      S.total = S.all.length;
       S.cached = true;
       applyFilter();
       paintCount();
@@ -751,6 +841,8 @@
     document.body.classList.add('simr-open');
     var all = m.querySelector('#simAll');
     if (all) all.checked = true;
+    var dd = m.querySelector('#simDedupe');
+    if (dd) dd.checked = !!S.dedupe;
     paint();
   }
 
@@ -765,7 +857,7 @@
     next: function () { go(S.idx + 1); },
     prev: function () { go(S.idx - 1); },
     state: function () {
-      return { open: S.open, scope: S.scope, n: S.items.length, total: S.total, idx: S.idx, aiReady: aiReady() };
+      return { open: S.open, scope: S.scope, n: S.items.length, total: S.total, idx: S.idx, aiReady: aiReady(), dedupe: S.dedupe, removed: S.removed };
     }
   };
 })();

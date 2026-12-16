@@ -5524,7 +5524,18 @@ function renderQuiz(bankId) {
     view.innerHTML = '<div class="card"><div class="empty">这里暂时没有题目，换个分类看看。<br><small style="color:#94a3b8">合并题集是空的：这个分类下面的考点都没有匹配到题</small></div></div>';
     return;
   }
-  if (QZ.cur == null || !pool.some(q => String(q.id) === String(QZ.cur))) QZ.cur = pool[0].id;
+  if (QZ.cur == null || !pool.some(q => String(q.id) === String(QZ.cur))) {
+    /* 刷新 / 直接进题库时回到上次做的那道题，而不是第一题 */
+    let _prevQ = null;
+    try { _prevQ = readLS('qbank.last.' + bank.id, null); } catch (eP) {}
+    if (!_prevQ) {
+      try {
+        const _lb = readLS(LAST_BANK_KEY, null);
+        if (_lb && String(_lb.bankId) === String(bank.id)) _prevQ = _lb.qid;
+      } catch (eP2) {}
+    }
+    QZ.cur = (_prevQ && pool.some(q => String(q.id) === String(_prevQ))) ? _prevQ : pool[0].id;
+  }
   const q = pool.find(x => String(x.id) === String(QZ.cur));
   const k = kOf(bank, q);
   const speed = SET.quizMode === 'speed';
@@ -5595,7 +5606,7 @@ function renderQuiz(bankId) {
           <div class="qm-pop-row">
             ${QUIZ_MODES.map(([mk, mt]) => `<button class="chip qm${SET.quizMode === mk ? ' on' : ''}" data-qm="${mk}" title="${
               mk === 'normal' ? '普通模式：点选项判分，看解析' :
-              mk === 'speed' ? '速刷模式：答对约 1.2 秒自动跳下一题，答错停下看解析' :
+              mk === 'speed' ? '速刷模式：答对直接跳下一题，答错停下看解析' :
               '背题模式：不要求作答，直接看答案和解析（不写任何作答记录，不熟就点 ★ 收藏）'}">${mt}</button>`).join('')}
           </div>
           <div class="qm-pop-t">辅助</div>
@@ -5954,6 +5965,10 @@ function renderQuiz(bankId) {
   /* 候补池 H：长按题干弹「复制 / AI 解析 / 收藏」 */
   uiBindStemLongPress(bank, q, fk);
   rememberLast(bank, q.id);
+  try {
+    const _lk = 'qbank.last.' + bank.id;
+    if (readLS(_lk, null) !== QZ.cur) writeLS(_lk, QZ.cur);
+  } catch (eW0) {}
   $('jumpInfo').innerHTML = '<b>' + pos + ' / ' + pool.length + '</b><span>答题卡</span>';
   try { uiOptRail(); } catch (eRail) {}
   try { uiHandSubmit(); } catch (eHS0) {}
@@ -7584,7 +7599,7 @@ function judge(bank, q, sel) {
   /* §3.6-P0②：选项逐个揭示 + 连对 streak（判分「仪式感」） */
   uiReveal(bank, q, ANS[k] || { ok: ok });
   uiStreakBump(ok);
-  /* 方案九：速刷 —— 判完给极简反馈 + 约 1.2 秒自动跳下一题 */
+  /* 方案九：速刷 —— 判完给极简反馈 + 极短延时自动跳下一题 */
   uiSpeedFx(bank, q, ok);
   /* 判完分把反馈（对错 + 解析）滚进视野：手机上尤其需要，不然要点完还得自己往下翻 */
   const fbEl = $('fb');
@@ -7593,7 +7608,7 @@ function judge(bank, q, sel) {
   }
   /* 速刷模式下不叠加 SET.autoNext 那次跳（否则两道跳会连跳两题）—— autoNext 本身的行为没动 */
   /* 答对立刻走：650ms → 220ms → 现在 90ms，只留「对错闪一下」的时间 */
-  if (ok && SET.autoNext && SET.quizMode !== 'speed') setTimeout(() => step(1), 90);
+  if (ok && SET.autoNext && SET.quizMode !== 'speed') setTimeout(() => step(1), 30);
 }
 
 /* 手机端答错后可以「撤销上一次回答」：把上一次判分前的答题记录原样放回去 */
@@ -7756,7 +7771,7 @@ function uiSpeedStop() {
   if (SP_TICK) { clearInterval(SP_TICK); SP_TICK = null; }
   const fx = document.getElementById('spFx'); if (fx) fx.remove();
 }
-/* 判完分：答对叠一个极简反馈，约 1.2 秒后自动跳下一题；答错就停下，把解析留在眼前 */
+/* 判完分：答对叠一个极简反馈，0.15 秒后自动跳下一题（要的是连刷的手感，不等）；答错就停下，把解析留在眼前 */
 function uiSpeedFx(bank, q, ok) {
   if (SET.quizMode !== 'speed') return;
   uiSpeedStop();
@@ -7788,7 +7803,7 @@ function uiSpeedFx(bank, q, ok) {
     SP_JUMP = null;
     const fx = document.getElementById('spFx'); if (fx) fx.remove();
     if (String(QZ.cur) === qid) step(1);          // 这中间用户自己翻页了就别再跳
-  }, 1200);
+  }, 150);
 }
 /* 速刷限时（默认关）：到点算答错并自动跳，走的是和普通答错同一条写入路径 */
 function uiSpeedClock(bank, q, sec) {
@@ -9691,6 +9706,8 @@ function uiSwipeBind() {
     const card = e.target.closest('.card');
     if (!card || !card.querySelector('#qBody')) return;            /* 只认题目卡 */
     if (e.target.closest('input, textarea, select, [contenteditable="true"], .vstrip, .qsheet, .mask, .qhead, .qtools, .qmode')) return;
+    /* 上次若半截没弹回（比如页面切走），起手先把位移清掉，别把上一笔的歪位带进这一笔 */
+    if (card.style.transform) card.style.transform = '';
     _sw = { x: e.clientX, y: e.clientY, id: e.pointerId, card, dx: 0, ok: false };
   });
   v.addEventListener('pointermove', e => {
@@ -9712,8 +9729,15 @@ function uiSwipeBind() {
     /* 被系统打断（pointercancel：比如浏览器把这一笔当成滚动了）就不当翻页，
        免得「想滚页面结果题跳了」 */
     const cut = e.type === 'pointercancel';
-    if (!cut && st.ok && st.dx <= -SWIPE_MIN) { step(1); return; }  /* 左滑 → 下一题 */
-    if (!cut && st.ok && st.dx >= SWIPE_MIN) { step(-1); return; }  /* 右滑 → 上一题 */
+    /* 翻页这一下必须先把卡片上的位移清掉：render 可能复用同一个卡片节点
+       （快路径只换内容不换 DOM），不清的话新题还带着 translateX(-45px)，
+       看起来就是「滑完卡片卡在侧边」。 */
+    if (!cut && st.ok && (st.dx <= -SWIPE_MIN || st.dx >= SWIPE_MIN)) {
+      st.card.style.transform = '';
+      st.card.classList.remove('swiping', 'snapping');
+      step(st.dx < 0 ? 1 : -1);
+      return;
+    }
     if (st.card.style.transform) {                                  /* 没过阈值：弹回原位 */
       if (uiMotionOK()) {
         st.card.classList.add('snapping');

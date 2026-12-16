@@ -12,6 +12,7 @@
    颜色值只收颜色名（red/green/…）或 #hex；其它一律按原文显示，不会执行任何脚本。 */
 const MD_C_OPEN = '\u0001C', MD_C_END = '\u0001', MD_C_CLOSE = '\u0001/C\u0001';
 const MD_H_OPEN = '\u0001H\u0001', MD_H_CLOSE = '\u0001/H\u0001';
+const MD_F_OPEN = '\u0001F', MD_F_END = '\u0001', MD_F_CLOSE = '\u0001/F\u0001';  /* 字号哨兵 */
 /* 颜色值可能被中文引号包着（“red”、‘green’、“#c00”），先剥掉 */
 function mdCleanColor(c) {
   return String(c == null ? '' : c).replace(/[\s"'\u201c\u201d\u2018\u2019\u300c\u300d]/g, '');
@@ -19,6 +20,45 @@ function mdCleanColor(c) {
 function mdValidColor(c) {
   c = mdCleanColor(c);
   return /^#[0-9a-f]{3,8}$/i.test(c) || /^[a-zA-Z]{2,20}$/.test(c);
+}
+function mdValidSize(v) {
+  const s0 = String(v == null ? '' : v).trim().toLowerCase().replace(/[\s"'\u201c\u201d\u2018\u2019\u300c\u300d]/g, '');
+  const m = /^(\d+(?:\.\d+)?)(px|em|rem|%)$/.exec(s0);
+  if (!m) return '';
+  const num = parseFloat(m[1]), u = m[2];
+  if (u === 'em' || u === 'rem') return (num >= 0.5 && num <= 4) ? (num + u) : '';
+  if (u === '%') return (num >= 50 && num <= 400) ? (num + '%') : '';
+  return (num >= 8 && num <= 80) ? (num + 'px') : '';
+}
+/* 把 <font color="…" size="…"> / <span style="color:…;font-size:…"> 转成哨兵。
+   由内向外反复处理，支持嵌套（颜色里套字号、字号里套颜色）。 */
+function mdStyleSentinel(attrs, inner, isSpan) {
+  let out = inner, hit = false;
+  const cm = isSpan ? /(?:^|;)\s*color\s*:\s*([^\s;]+)/i.exec(attrs)
+    : /\bcolor\s*=\s*["'\u201c\u201d\u2018\u2019\u300c\u300d]?\s*([^\s"'>\u201d\u300d]+)/i.exec(attrs);
+  const sm = isSpan ? /(?:^|;)\s*font-size\s*:\s*([^\s;]+)/i.exec(attrs)
+    : /\bsize\s*=\s*["'\u201c\u201d\u2018\u2019\u300c\u300d]?\s*([^\s"'>\u201d\u300d]+)/i.exec(attrs);
+  if (cm) {
+    const c = mdCleanColor(cm[1]);
+    if (mdValidColor(c)) { out = MD_C_OPEN + c + MD_C_END + out + MD_C_CLOSE; hit = true; }
+  }
+  const z = sm ? mdValidSize(sm[1]) : '';
+  if (z) { out = MD_F_OPEN + z + MD_F_END + out + MD_F_CLOSE; hit = true; }
+  return hit ? out : null;
+}
+function mdStyleTags(s0) {
+  let s = String(s0);
+  for (let pass = 0; pass < 8; pass++) {
+    const before = s;
+    s = s.replace(/<font\b([^>]*)>((?:(?!<font\b)[\s\S])*?)<\/font\s*>/gi, (m, attrs, inner) => mdStyleSentinel(attrs, inner, false) || m);
+    s = s.replace(/<span\b([^>]*)>((?:(?!<span\b)[\s\S])*?)<\/span\s*>/gi, (m, attrs, inner) => {
+      const sm2 = /\bstyle\s*=\s*["'\u201c\u201d\u2018\u2019\u300c\u300d]?([^"'>\u201d\u300d]*)/i.exec(attrs);
+      if (!sm2) return m;
+      return mdStyleSentinel(sm2[1], inner, true) || m;
+    });
+    if (s === before) break;
+  }
+  return s;
 }
 function mdColorize(s) {
   /* 兼容别的软件 / 旧数据漏出来的颜色记号，免得把记号原样显示出来：
@@ -32,10 +72,9 @@ function mdColorize(s) {
     .replace(/\[\s*C([#A-Za-z0-9]{2,24})\s*\]([\s\S]*?)\[\s*\/C\s*\]/gi,
       (m, c, inner) => mdValidColor(mdCleanColor(c)) ? (MD_C_OPEN + mdCleanColor(c) + MD_C_END + inner + MD_C_CLOSE) : m);
   s = s.replace(/==([^=\n](?:[^\n]*?[^=\n])?)==/g, (m, t) => MD_H_OPEN + t + MD_H_CLOSE);
-  s = s.replace(/<font\s+color\s*=\s*["'\u201c\u201d\u2018\u2019\u300c\u300d]?\s*([^\s"'>\u201d\u300d]+)\s*["'\u201c\u201d\u2018\u2019\u300c\u300d]?\s*>\s*([\s\S]*?)\s*<\/font\s*>/gi, (m, c, inner) =>
-    mdValidColor(mdCleanColor(c)) ? (MD_C_OPEN + mdCleanColor(c) + MD_C_END + inner + MD_C_CLOSE) : m);
-  s = s.replace(/<span\s+style\s*=\s*["'\u201c\u201d]?\s*color\s*:\s*([^\s;"'>]+)[^>]*>\s*([\s\S]*?)\s*<\/span\s*>/gi, (m, c, inner) =>
-    mdValidColor(mdCleanColor(c)) ? (MD_C_OPEN + mdCleanColor(c) + MD_C_END + inner + MD_C_CLOSE) : m);
+  /* 被旧版错误渲染后存回去的高亮记号：|H|文字|/H| 或（表格里转义过的）\|H\|文字\|/H\| */
+  s = s.replace(/(?:\\?\|)H(?:\\?\|)([\s\S]*?)(?:\\?\|)\/H(?:\\?\|)/gi, (m, inner) => MD_H_OPEN + inner + MD_H_CLOSE);
+  s = mdStyleTags(s);
   return s;
 }
 /* 表格单元格里漏出来的颜色记号：表格先按 | 切列，`|Cgreen|正确|/C|` 这种会被切碎，
@@ -60,6 +99,8 @@ function mdColorEnd(html) {
   return mdColorFixHtml(String(html)
     .replace(/\u0001C([^\u0001]+)\u0001/g, '<span style="color:$1">')
     .replace(/\u0001\/C\u0001/g, '</span>')
+    .replace(/\u0001F([^\u0001]+)\u0001/g, '<span style="font-size:$1">')
+    .replace(/\u0001\/F\u0001/g, '</span>')
     .replace(/\u0001H\u0001/g, '<mark>')
     .replace(/\u0001\/H\u0001/g, '</mark>'));
 }
@@ -416,10 +457,10 @@ function splitRow(line) {
   let s = line.trim();
   /* 单元格里的竖线在 mdFromHtml 里写成 \|：先藏起来，分隔完再还原（以前不还原，
      表格改一次再编辑列就错位，用户反馈「表格渲染不行」） */
-  s = s.replace(/\\\|/g, '\u0001');
+  s = s.replace(/\\\|/g, '\uE001');
   if (s.charAt(0) === '|') s = s.slice(1);
   if (s.slice(-1) === '|') s = s.slice(0, -1);
-  return s.split('|').map(x => x.trim().replace(/\u0001/g, '|'));
+  return s.split('|').map(x => x.trim().replace(/\uE001/g, '|'));
 }
 function isTableSep(line) {
   let s = String(line).trim();
@@ -490,6 +531,9 @@ function fmtBarEl() {
     '<span class="fmt-sep"></span>' +
     FMT_COLORS.map(c => '<button type="button" class="fmt-dot" data-color="' + c[0] + '" title="改成' + c[1] + '色"><i style="background:' + c[0] + '"></i></button>').join('') +
     '<span class="fmt-sep"></span>' +
+    '<button type="button" class="fmt-sz" data-size="0.85em" title="字号：小">A-</button>' +
+    '<button type="button" class="fmt-sz" data-size="1em" title="字号：标准">A</button>' +
+    '<button type="button" class="fmt-sz" data-size="1.25em" title="字号：大">A+</button>' +
     '<button type="button" data-fmt="none" title="清除选中文字上的格式">✕</button>';
   document.body.appendChild(bar);
   FMT_EL = bar;
@@ -529,7 +573,7 @@ function fmtWrap(ta, open, close, refresh) {
     const plain = sel
       .replace(/\*\*([\s\S]+?)\*\*/g, '$1').replace(/==([\s\S]+?)==/g, '$1')
       .replace(/`([\s\S]+?)`/g, '$1').replace(/\*([^*\n]+?)\*/g, '$1')
-      .replace(/<font\s+color=["']?[^"'>]+["']?\s*>([\s\S]*?)<\/font>/gi, '$1')
+      .replace(/<font\b[^>]*>([\s\S]*?)<\/font>/gi, '$1')
       .replace(/<span\s+style=["']?\s*color:[^"'>]+["']?\s*>([\s\S]*?)<\/span>/gi, '$1');
     nv = v.slice(0, s) + plain + v.slice(e);
     ns = s; ne = s + plain.length;
@@ -562,22 +606,96 @@ function fmtDomHasSel(el) {
   return !!el && el.contains(n.nodeType === 1 ? n : n.parentNode);
 }
 function fmtDomCmd(cmd) { try { document.execCommand(cmd, false, null); return true; } catch (e) { return false; } }
-function fmtDomWrap(open, close) {
+function fmtDomAnc(node, host, test) {
+  let x = node && (node.nodeType === 1 ? node : node.parentNode);
+  while (x && x !== host) { if (x.nodeType === 1 && test(x)) return x; x = x.parentNode; }
+  return null;
+}
+/* 逐文本节点包裹选区（不用 execCommand('insertHTML')：它会整块替换，把外层的高亮/颜色冲掉） */
+function fmtDomWrapText(host, mk) {
   const s = window.getSelection();
-  if (!s || !s.rangeCount || s.isCollapsed) return false;
+  if (!s || !s.rangeCount || s.isCollapsed || !host) return false;
   const r = s.getRangeAt(0);
-  const box = document.createElement('div');
-  box.appendChild(r.cloneContents());
-  const html = open + box.innerHTML + close;
-  try { document.execCommand('insertHTML', false, html); return true; } catch (e) {
-    const wrap = document.createElement('div'); wrap.innerHTML = html;
-    const frag = document.createDocumentFragment();
-    while (wrap.firstChild) frag.appendChild(wrap.firstChild);
-    const last = frag.lastChild;
-    r.deleteContents(); r.insertNode(frag);
-    if (last) { const nr = document.createRange(); nr.selectNodeContents(last); s.removeAllRanges(); s.addRange(nr); }
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null);
+  const segs = [];
+  while (walker.nextNode()) {
+    const t = walker.currentNode;
+    if (!t.nodeValue) continue;
+    if (r.intersectsNode && !r.intersectsNode(t)) continue;
+    const st = (t === r.startContainer) ? r.startOffset : 0;
+    const en = (t === r.endContainer) ? r.endOffset : t.nodeValue.length;
+    if (en <= st) continue;
+    segs.push([t, st, en]);
+  }
+  if (!segs.length) return false;
+  let first = null, last = null;
+  segs.forEach(pair => {
+    let t = pair[0], st = pair[1], en = pair[2];
+    if (en < t.nodeValue.length) t.splitText(en);
+    if (st > 0) t = t.splitText(st);
+    const p = t.parentNode; if (!p) return;
+    const w = mk();
+    p.insertBefore(w, t);
+    w.appendChild(t);
+    if (!first) first = w;
+    last = w;
+  });
+  if (first && last) {
+    const nr = document.createRange();
+    nr.setStartBefore(first); nr.setEndAfter(last);
+    s.removeAllRanges(); s.addRange(nr);
+  }
+  return true;
+}
+/* 行内代码 / 高亮：有同一层就拆掉，没有就逐段包上（可以套在颜色/字号里） */
+function fmtDomToggleTag(host, tagName) {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed || !host) return false;
+  const r = s.getRangeAt(0);
+  const test = x => x.tagName === tagName;
+  const a1 = fmtDomAnc(r.startContainer, host, test);
+  const a2 = fmtDomAnc(r.endContainer, host, test);
+  if (a1 && a1 === a2) {
+    const p = a1.parentNode; if (!p) return false;
+    while (a1.firstChild) p.insertBefore(a1.firstChild, a1);
+    p.removeChild(a1);
     return true;
   }
+  return fmtDomWrapText(host, () => document.createElement(tagName));
+}
+/* 改颜色：选区已有颜色层就直接改那一层（高亮不动），否则逐段包一层 */
+function fmtDomColor(host, color) {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed || !host) return false;
+  const r = s.getRangeAt(0);
+  const isCol = x => (x.style && x.style.color) || (x.tagName === 'FONT' && x.getAttribute('color'));
+  const a1 = fmtDomAnc(r.startContainer, host, isCol);
+  const a2 = fmtDomAnc(r.endContainer, host, isCol);
+  if (a1 && a1 === a2) { a1.style.color = color; return true; }
+  return fmtDomWrapText(host, () => { const w = document.createElement('span'); w.style.color = color; return w; });
+}
+/* 改字号：同样「有层改层、无层加层」；'1em' = 还原标准字号 */
+function fmtDomSize(host, size) {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed || !host) return false;
+  const r = s.getRangeAt(0);
+  const isSz = x => (x.style && x.style.fontSize) || (x.tagName === 'FONT' && x.getAttribute('size'));
+  const a1 = fmtDomAnc(r.startContainer, host, isSz);
+  const a2 = fmtDomAnc(r.endContainer, host, isSz);
+  if (a1 && a1 === a2) {
+    if (size === '1em') {
+      a1.style.fontSize = '';
+      if (a1.tagName === 'FONT') a1.removeAttribute('size');
+      const bare = a1.tagName === 'FONT' ? (!a1.getAttribute('color') && !a1.getAttribute('size')) : !a1.getAttribute('style');
+      if (bare && a1.parentNode) { const p2 = a1.parentNode; while (a1.firstChild) p2.insertBefore(a1.firstChild, a1); p2.removeChild(a1); }
+    } else {
+      a1.style.fontSize = size;
+      if (a1.tagName === 'FONT') a1.removeAttribute('size');
+    }
+    return true;
+  }
+  if (size === '1em') return false;
+  return fmtDomWrapText(host, () => { const w = document.createElement('span'); w.style.fontSize = size; return w; });
 }
 function fmtDomClear() {
   const s = window.getSelection();
@@ -587,11 +705,11 @@ function fmtDomClear() {
   const n = r.commonAncestorContainer;
   const start = n.nodeType === 1 ? n : n.parentNode;
   const host = (start && start.closest) ? start.closest('.rich-edit') : null;
-  const isWrap = w => !!(w && w.matches && w.matches('mark, span[style*="color"], font[color]'));
+  const isWrap = w => !!(w && w.matches && w.matches('mark, span[style*="color"], span[style*="font-size"], font[color], font[size]'));
   const cand = [];
   for (let w = start; w && w !== host; w = w.parentElement) if (isWrap(w)) cand.push(w);   // 选区整个落在 <mark> 里时，标记本身就是共同祖先
   if (host && host.querySelectorAll) {
-    Array.prototype.slice.call(host.querySelectorAll('mark, span[style*="color"], font[color]')).forEach(w => {
+    Array.prototype.slice.call(host.querySelectorAll('mark, span[style*="color"], span[style*="font-size"], font[color], font[size]')).forEach(w => {
       if (cand.indexOf(w) >= 0) return;
       if (r.intersectsNode && !r.intersectsNode(w)) return;
       cand.push(w);
@@ -628,52 +746,65 @@ function fmtBarInit(el) {
     const rr = el.getBoundingClientRect();
     return { left: rr.left, top: rr.top + 24, width: rr.width, height: 22 };
   };
-  /* 格式反显：整段选区都在同一种格式里才算 active（AFFiNE command/utils.ts 的思路） */
-  const fmtAncTag = n => {
-    let x = n;
-    while (x && x !== el) {
-      if (x.nodeType === 1) {
-        const t = x.tagName;
-        if (t === 'CODE') return 'c';
-        if (t === 'MARK') return 'h';
-        if (t === 'B' || t === 'STRONG') return 'b';
-        if (t === 'I' || t === 'EM') return 'i';
-        if (t === 'SPAN' && x.style && x.style.color) return 'color:' + x.style.color;
-      }
-      x = x.parentNode;
-    }
-    return '';
-  };
+  /* 格式反显：每项独立判断 —— 高亮 + 颜色 + 字号可以同时亮 */
   const markActive = () => {
-    Array.prototype.slice.call(bar.querySelectorAll('[data-fmt],[data-color]')).forEach(b => b.classList.remove('on'));
+    Array.prototype.slice.call(bar.querySelectorAll('[data-fmt],[data-color],[data-size]')).forEach(b => b.classList.remove('on'));
     if (!dom) return;
     const s = getSelection();
     if (!s || !s.rangeCount) return;
     const r = s.getRangeAt(0);
     const set = sel => { const b = bar.querySelector(sel); if (b) b.classList.add('on'); };
     const qs = c => { try { return document.queryCommandState(c); } catch (e) { return false; } };
-    /* 加粗/斜体先问浏览器：选整段（甚至选到块元素）时也能给出正确状态 */
-    if (qs('bold')) set('[data-fmt="b"]');
-    if (qs('italic')) set('[data-fmt="i"]');
-    /* 行内代码 / 高亮 / 颜色按祖先标签判断（先找一个选区内的文本节点当样本） */
-    let sample = r.startContainer;
-    if (sample && sample.nodeType === 1) sample = sample.firstChild || sample;
-    const hit = sample && sample.nodeType === 3 ? fmtAncTag(sample) : '';
-    const same = hit && r.endContainer !== r.startContainer ? fmtAncTag(r.endContainer.nodeType === 1 ? (r.endContainer.firstChild || r.endContainer) : r.endContainer) === hit : true;
-    if (hit === 'c' && same) set('[data-fmt="c"]');
-    else if (hit === 'h' && same) set('[data-fmt="h"]');
-    else if (hit === 'b') set('[data-fmt="b"]');
-    else if (hit === 'i') set('[data-fmt="i"]');
-    else if (String(hit).indexOf('color:') === 0) {
-      const c = String(hit).slice(6);
+    const chainOf = n => {
+      const out = [];
+      let x = n && (n.nodeType === 1 ? n : n.parentNode);
+      while (x && x !== el) { if (x.nodeType === 1) out.push(x); x = x.parentNode; }
+      return out;
+    };
+    /* 选区边界常常停在元素级（setStartBefore 之类），直接取 startContainer 会漏掉里面的 <mark>/<span>。
+       改用「选区里第一/最后一个有字的文本节点」所在元素链来判断。 */
+    const tgs = [];
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    while (tw.nextNode()) {
+      const tn = tw.currentNode;
+      if (!tn.nodeValue || !tn.nodeValue.trim()) continue;
+      try { if (r.intersectsNode(tn)) tgs.push(tn); } catch (e) {}
+    }
+    const chains = [chainOf(tgs[0] || r.startContainer), chainOf(tgs[tgs.length - 1] || r.endContainer)];
+    const both = fn => chains.every(c => c.some(fn));
+    if (qs('bold') || both(x => x.tagName === 'B' || x.tagName === 'STRONG')) set('[data-fmt="b"]');
+    if (qs('italic') || both(x => x.tagName === 'I' || x.tagName === 'EM')) set('[data-fmt="i"]');
+    if (both(x => x.tagName === 'CODE')) set('[data-fmt="c"]');
+    if (both(x => x.tagName === 'MARK')) set('[data-fmt="h"]');
+    const colOf = chain => {
+      for (let i = 0; i < chain.length; i++) {
+        const x = chain[i];
+        if (x.style && x.style.color) return x.style.color;
+        if (x.tagName === 'FONT' && x.getAttribute && x.getAttribute('color')) return x.getAttribute('color');
+      }
+      return '';
+    };
+    const c1 = colOf(chains[0]);
+    if (c1 && c1 === colOf(chains[1])) {
+      const t = document.createElement('span'); t.style.color = c1; document.body.appendChild(t);
+      const norm = getComputedStyle(t).color; t.remove();
       Array.prototype.slice.call(bar.querySelectorAll('[data-color]')).forEach(b => {
         const el2 = b.querySelector('i');
-        if (el2 && el2.style.background) {
-          const t = document.createElement('span'); t.style.color = c; document.body.appendChild(t);
-          const norm = getComputedStyle(t).color; t.remove();
-          if (norm === el2.style.background || c === el2.style.background) b.classList.add('on');
-        }
+        if (el2 && el2.style.background && (norm === el2.style.background || c1 === el2.style.background)) b.classList.add('on');
       });
+    }
+    const szOf = chain => {
+      for (let i = 0; i < chain.length; i++) {
+        const x = chain[i];
+        if (x.style && x.style.fontSize) { const v = mdValidSize(x.style.fontSize); if (v) return v; }
+        if (x.tagName === 'FONT' && x.getAttribute && x.getAttribute('size')) { const v2 = mdValidSize(x.getAttribute('size')); if (v2) return v2; }
+      }
+      return '';
+    };
+    const z1 = szOf(chains[0]);
+    if (z1 && z1 === szOf(chains[1])) {
+      const bz = bar.querySelector('[data-size="' + z1 + '"]');
+      if (bz) bz.classList.add('on');
     }
   };
   const showAt = () => {
@@ -687,22 +818,23 @@ function fmtBarInit(el) {
   const keep = () => { if (!hasSel()) { fmtBarHide(); return; } showAt(); };
   bar.onmousedown = ev => ev.preventDefault();
   bar.onclick = ev => {
-    const b = ev.target.closest ? ev.target.closest('button[data-fmt],button[data-color]') : null;
+    const b = ev.target.closest ? ev.target.closest('button[data-fmt],button[data-color],button[data-size]') : null;
     if (!b) return;
-    /* 页面上可能同时开着好几个解析框：浮条是公用的，谁最后被选中就用谁当目标。
-       以前这里写死闭包里的 el，等于「点了颜色改到最后一个绑定的框上」（用户反馈：给解析加颜色没反应） */
+    /* 页面上可能同时开着好几个解析框：浮条是公用的，谁最后被选中就用谁当目标。 */
     const t = (FMT_TA && FMT_TA.isConnected) ? FMT_TA : el;
     const isDom = !!t.isContentEditable;
     const again = () => refreshOf(t);
     const f = b.dataset.fmt;
     if (isDom) {
-      try { t.focus({ preventScroll: true }); } catch (e) {}    // execCommand 要求焦点在编辑区里（点浮条时焦点可能已经不在）
+      try { t.focus({ preventScroll: true }); } catch (e) {}
+      const host = t.closest ? t.closest('.rich-edit') : null;
       if (f === 'b') fmtDomCmd('bold');
       else if (f === 'i') fmtDomCmd('italic');
-      else if (f === 'c') fmtDomWrap('<code>', '</code>');
-      else if (f === 'h') fmtDomWrap('<mark>', '</mark>');
+      else if (f === 'c') fmtDomToggleTag(host, 'CODE');
+      else if (f === 'h') fmtDomToggleTag(host, 'MARK');
       else if (f === 'none') fmtDomClear();
-      else if (b.dataset.color) fmtDomWrap('<span style="color:' + b.dataset.color + '">', '</span>');
+      else if (b.dataset.color) fmtDomColor(host, b.dataset.color);
+      else if (b.dataset.size) fmtDomSize(host, b.dataset.size);
       again();
     } else {
       if (f === 'b') fmtWrap(t, '**', '**', again);
@@ -711,6 +843,30 @@ function fmtBarInit(el) {
       else if (f === 'h') fmtWrap(t, '==', '==', again);
       else if (f === 'none') fmtWrap(t, '', '', again);
       else if (b.dataset.color) fmtWrap(t, '<font color="' + b.dataset.color + '">', '</font>', again);
+      else if (b.dataset.size) {
+        if (b.dataset.size === '1em') {
+          /* 只剥字号/字体标记，别把加粗一起清了 */
+          const s0 = t.selectionStart, e0 = t.selectionEnd;
+          if (s0 != null && e0 != null && s0 !== e0) {
+            const v0 = t.value;
+            let a0 = s0, b0 = e0;
+            /* 往外剥：被 <font size=…>（中间可能还夹着一层 **加粗**）夹着时一起框进来，
+               只剥字号标签，不动加粗 */
+            for (let g = 0; g < 6; g++) {
+              const pre = v0.slice(Math.max(0, a0 - 80), a0);
+              const post = v0.slice(b0, b0 + 16);
+              const m1 = /<font\b[^>]*>(?:\*\*)?$/i.exec(pre);
+              const m2 = /^(?:\*\*)?<\/font>/i.exec(post);
+              if (!m1 || !m2) break;
+              a0 -= m1[0].length; b0 += m2[0].length;
+            }
+            const plain0 = v0.slice(a0, b0).replace(/<font\b[^>]*>/gi, '').replace(/<\/font>/gi, '');
+            t.value = v0.slice(0, a0) + plain0 + v0.slice(b0);
+            t.setSelectionRange(a0, a0 + plain0.length);
+            again();
+          }
+        } else fmtWrap(t, '<font size="' + b.dataset.size + '">', '</font>', again);
+      }
     }
     try { t.focus(); } catch (e) {}
     keep();
@@ -817,7 +973,8 @@ function mdFromHtml(root) {
       return '![' + (n.getAttribute('alt') || '') + '](' + (n.getAttribute('src') || '') + size + (cap ? ' "' + cap + '"' : '') + ')';
     }
     const c = (n.style && n.style.color) ? mdColorHex(n.style.color) : (tag === 'font' ? mdColorHex(n.getAttribute('color')) : '');
-    if (c) return '<font color="' + c + '">' + inlineOf(n, inCode) + '</font>';
+    const fs = (n.style && n.style.fontSize) ? mdValidSize(n.style.fontSize) : (tag === 'font' ? mdValidSize(n.getAttribute('size')) : '');
+    if (c || fs) return '<font' + (c ? ' color="' + c + '"' : '') + (fs ? ' size="' + fs + '"' : '') + '>' + inlineOf(n, inCode) + '</font>';
     return inlineOf(n, inCode);                     // 未知标签：丢标签、留文字
   }
   function hasBlockChild(n) {                       // 外层只是壳（比如表格的 .tbl-wrap）时还要往里找块
@@ -2010,7 +2167,7 @@ function paintEditor() {
   const custom = !!NOTES[k];
   host.innerHTML = `
     <div class="ed">
-      <div class="hint">支持 Markdown：<b>**加粗**</b>、*斜体*、\`代码\`、# 标题、- 列表、&gt; 引用、[链接](url)，以及表格（如 \`| 表头 | 表头 |\` 下一行 \`| --- | --- |\`）。图片可以直接插进来。<br><b>选中文字会弹出小工具栏</b>：加粗 / 斜体 / 代码 / 高亮 / 改颜色，不用自己敲符号。</div>
+      <div class="hint">支持 Markdown：<b>**加粗**</b>、*斜体*、\`代码\`、# 标题、- 列表、&gt; 引用、[链接](url)，以及表格（如 \`| 表头 | 表头 |\` 下一行 \`| --- | --- |\`）。图片可以直接插进来。<br><b>选中文字会弹出小工具栏</b>：加粗 / 斜体 / 代码 / 高亮 / 改颜色 / 字号，不用自己敲符号。</div>
       <textarea class="ed-ta" id="edTa" placeholder="在这里写解析…">${esc(ED.text)}</textarea>
       ${ED.imgs.length ? `<div class="ed-imgs">${ED.imgs.map((im, i) => `
         <div class="thumb"><img src="${im.src}" alt=""><button class="x" data-imgdel="${i}" title="删除">×</button></div>`).join('')}</div>` : ''}
@@ -2550,6 +2707,124 @@ function qaiToggleSearch() {
 function renderWrong() { renderList('wrong'); }
 function renderFav() { renderList('fav'); }
 
+/* ===== 列表右侧「目录」（像网页的 On this page）：题号+题干目录 + 竖线 + 可视范围滑块 ===== */
+var _TOC = { host: null, cards: [], items: [], mk: null, active: -1, lock: 0 };
+function listTocClear() {
+  var old = document.getElementById('listToc');
+  if (old) old.remove();
+  _TOC = { host: null, cards: [], items: [], mk: null, active: -1, lock: 0 };
+}
+function listTocSetOn(i) {
+  _TOC.active = i;
+  for (var j = 0; j < _TOC.items.length; j++) {
+    var b = _TOC.items[j];
+    if (j === i) { b.classList.add('on'); b.setAttribute('aria-current', 'true'); }
+    else { b.classList.remove('on'); b.removeAttribute('aria-current'); }
+  }
+  var body = document.getElementById('ltBody');
+  var it = _TOC.items[i];
+  if (body && it) {
+    var top = it.offsetTop, h = it.offsetHeight;
+    if (top < body.scrollTop) body.scrollTop = top;
+    else if (top + h > body.scrollTop + body.clientHeight) body.scrollTop = top + h - body.clientHeight;
+  }
+}
+function listTocFollow() {
+  if (!_TOC.cards.length) return;
+  if (_TOC.lock && Date.now() - _TOC.lock < 800) return;
+  var vh = window.innerHeight || 600;
+  var first = -1, last = -1, best = -1, bestV = 0;
+  for (var i = 0; i < _TOC.cards.length; i++) {
+    var r = _TOC.cards[i].getBoundingClientRect();
+    var a = r.top, b = r.bottom, h = r.height || 1;
+    var vis = Math.max(0, Math.min(b, vh) - Math.max(a, 0)) / h;
+    if (vis > 0.12) { if (first < 0) first = i; last = i; }
+    if (vis > bestV) { bestV = vis; best = i; }
+  }
+  if (first < 0) { first = last = Math.max(0, best); }
+  /* 列表里如果有「展开」着的题，高亮优先跟着它（正在看的那一道） */
+  var openIdx = -1, openV = 0;
+  for (var oi = 0; oi < _TOC.cards.length; oi++) {
+    if (!_TOC.cards[oi].querySelector('.wi-body')) continue;
+    var rr = _TOC.cards[oi].getBoundingClientRect();
+    var vv = Math.max(0, Math.min(rr.bottom, vh) - Math.max(rr.top, 0)) / (rr.height || 1);
+    if (vv > openV) { openV = vv; openIdx = oi; }
+  }
+  if (openIdx >= 0 && openV > 0.08) best = openIdx;
+  if (best >= 0) listTocSetOn(best);
+  var mk = _TOC.mk;
+  if (mk && first >= 0) {
+    var y0 = _TOC.items[first].offsetTop;
+    var y1 = _TOC.items[last].offsetTop + _TOC.items[last].offsetHeight;
+    mk.style.transform = 'translateY(' + y0 + 'px)';
+    mk.style.height = (y1 - y0) + 'px';
+  }
+}
+function listTocInit(host) {
+  listTocClear();
+  if (!host) return;
+  var cards = Array.prototype.slice.call(host.querySelectorAll('.card.wi'));
+  if (cards.length < 3) return;
+
+  var toc = document.createElement('aside');
+  toc.id = 'listToc';
+  toc.innerHTML = '<div class="lt-head">目录</div><div class="lt-body" id="ltBody"><span class="lt-mk"></span></div>';
+  var body = toc.querySelector('#ltBody');
+  cards.forEach(function (card, i) {
+    var stemEl = card.querySelector('.wi-stem') || card.querySelector('.stem-sm') || card.querySelector('.gstem');
+    var stem = stemEl ? stemEl.textContent.replace(/\s+/g, ' ').trim() : '';
+    var noEl = card.querySelector('.wno');
+    var no = noEl ? noEl.textContent.replace(/\s+/g, ' ').trim() : ('第 ' + (i + 1) + ' 题');
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lt-i';
+    b.setAttribute('data-i', String(i));
+    b.innerHTML = '<span class="lt-no">' + no.replace(/[<>&]/g, '') + '</span><span class="lt-stem"></span>';
+    b.querySelector('.lt-stem').textContent = stem;
+    b.title = no + (stem ? ' · ' + stem : '');
+    b.onclick = function () {
+      var c = cards[i];
+      if (!c) return;
+      var kk = c.getAttribute('data-k');
+      _TOC.lock = Date.now();
+      /* 点目录 ≈ 打开这一题：没展开的先自动展开（和点「展开」一样） */
+      if (!c.querySelector('.wi-body')) {
+        var ob = c.querySelector('[data-act="open"]');
+        if (ob) ob.click();
+      }
+      var c2 = c;
+      try { c2 = document.querySelector('#view .card.wi[data-k="' + String(kk).replace(/["\\]/g, '\\$&') + '"]') || document.querySelector('#sres .card.wi[data-k="' + String(kk).replace(/["\\]/g, '\\$&') + '"]') || c; } catch (eQ) {}
+      var y = c2.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 84;
+      try { window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); } catch (e0) { window.scrollTo(0, Math.max(0, y)); }
+      listTocSetOn(i);
+      setTimeout(function () { _TOC.lock = 0; }, 820);
+    };
+    body.appendChild(b);
+  });
+  document.body.appendChild(toc);
+  _TOC.host = host; _TOC.cards = cards;
+  _TOC.items = Array.prototype.slice.call(body.querySelectorAll('.lt-i'));
+  _TOC.mk = body.querySelector('.lt-mk');
+  _TOC.active = -1;
+  listTocFollow();
+}
+window.listTocInit = listTocInit;
+window.listTocClear = listTocClear;
+(function () {
+  var pending = false;
+  window.addEventListener('scroll', function () {
+    if (!_TOC.cards.length || pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; listTocFollow(); });
+  }, { passive: true });
+  window.addEventListener('resize', function () { if (_TOC.cards.length) listTocFollow(); });
+  window.addEventListener('hashchange', function () {
+    setTimeout(function () {
+      if (!_TOC.host) return;
+      if (!document.contains(_TOC.host) || !_TOC.host.querySelector('.card.wi')) listTocClear();
+    }, 90);
+  });
+})();
 function renderList(mode) {
   richFlush();                                   // 方案十：重画前先把就地编辑的改动落盘
   const st = LP[mode];
@@ -2784,6 +3059,7 @@ function renderList(mode) {
 
   qsimBindFold($('view'));
   staggerList($('view'));
+  if (window.listTocInit) listTocInit($('view'));
 
   /* 事件 */
   if (typeof bankPickerBind === 'function') bankPickerBind($('view'), 'listBank', v => { st.bank = v || 'all'; render(); });
@@ -3704,6 +3980,7 @@ function paintSearch(anim) {
   /* 只在「点范围 / 按回车搜 / 清空」这种明确动作时播入场，
      敲字的时候不播（每敲一下重播会闪） */
   if (anim) staggerList($('sres'));
+  if (window.listTocInit) listTocInit($('sres'));
 
   host.querySelectorAll('[data-scope]').forEach(c => c.onclick = () => { st.scope = c.dataset.scope; paintSearch(true); });
   const sbk = host.querySelector('#sBank');
