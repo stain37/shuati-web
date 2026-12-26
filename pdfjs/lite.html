@@ -107,6 +107,32 @@ async function draw() {
   } finally { busy = false; }
 }
 
+let SPLIT_P = null;
+function splitManifest() {
+  if (SPLIT_P) return SPLIT_P;
+  SPLIT_P = (async () => {
+    try {
+      const r = await fetch(new URL('../pdf/_split.json', location.href).href, { cache: 'no-store' });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch (e) { return null; }
+  })();
+  return SPLIT_P;
+}
+async function splitPartsFor(FILE) {
+  if (!FILE) return null;
+  const j = await splitManifest();
+  if (!j || !Array.isArray(j.groups)) return null;
+  let dec = FILE; try { dec = decodeURI(FILE); } catch (e) {}
+  for (const g of j.groups) {
+    if (!g || !g.rel || !Array.isArray(g.parts) || !g.parts.length) continue;
+    if (!dec.endsWith(g.rel)) continue;
+    const pre = dec.slice(0, dec.length - g.rel.length);
+    return g.parts.map(function (p) { return pre + p; });
+  }
+  return null;
+}
+
 async function open() {
   if (!FILE) { fail('地址里没有 file= 参数'); return; }
   $('dl').href = FILE;
@@ -117,34 +143,53 @@ async function open() {
      改成自己整份下载（一次 GET，带 60s 超时），拿 ArrayBuffer 交给 pdf.js 解析。 */
   let buf = null;
   try {
-    st('正在下载 PDF…');
-    const ctl = new AbortController();
-    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 150000);
-    let r;
-    try { r = await fetch(FILE, { signal: ctl.signal, cache: 'no-store' }); }
-    finally { clearTimeout(timer); }
-    if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : '?'));
-    const total = parseInt(r.headers.get('content-length') || '0', 10) || 0;
-    if (r.body && r.body.getReader) {
-      const reader = r.body.getReader();
-      const chunks = [];
-      let got = 0;
-      for (;;) {
-        const step = await reader.read();
-        if (step.done) break;
-        chunks.push(step.value);
-        got += step.value.byteLength;
-        const mb = (n) => (n / 1048576).toFixed(1);
-        st('正在下载 PDF… ' + mb(got) + (total ? ' / ' + mb(total) : '') + ' MB');
+    let parts = null;
+    try { parts = await splitPartsFor(FILE); } catch (e) { parts = null; }
+    if (parts && parts.length) {
+      st('正在下载 PDF（' + parts.length + ' 段）…');
+      const chunks = []; let got = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 90000);
+        let r;
+        try { r = await fetch(parts[i], { signal: ctl.signal, cache: 'no-store' }); } finally { clearTimeout(timer); }
+        if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : '?'));
+        const ab = await r.arrayBuffer();
+        chunks.push(new Uint8Array(ab)); got += ab.byteLength;
+        st('正在下载 PDF… ' + (i + 1) + '/' + parts.length + ' 段 ' + (got / 1048576).toFixed(1) + ' MB');
       }
-      const all = new Uint8Array(got);
-      let off = 0;
+      const all = new Uint8Array(got); let off = 0;
       for (const c of chunks) { all.set(c, off); off += c.byteLength; }
       buf = all.buffer;
+      try { const bURL = URL.createObjectURL(new Blob([all], { type: 'application/pdf' })); const dl = $('dl'); if (dl) dl.href = bURL; } catch (e) {}
+      st('已下载 ' + (buf.byteLength / 1048576).toFixed(1) + ' MB，正在解析…');
     } else {
-      buf = await r.arrayBuffer();
+      st('正在下载 PDF…');
+      const ctl = new AbortController();
+      const timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 150000);
+      let r;
+      try { r = await fetch(FILE, { signal: ctl.signal, cache: 'no-store' }); } finally { clearTimeout(timer); }
+      if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : '?'));
+      const total = parseInt(r.headers.get('content-length') || '0', 10) || 0;
+      if (r.body && r.body.getReader) {
+        const reader = r.body.getReader();
+        const chunks = []; let got = 0;
+        while (true) {
+          const c = await reader.read();
+          if (c.done) break;
+          chunks.push(c.value); got += c.value.byteLength;
+          st('正在下载 PDF… ' + mb(got) + (total ? ' / ' + mb(total) : '') + ' MB');
+        }
+        if (total && got && got !== total) throw new Error('下载不完整 ' + got + '/' + total);
+        const all = new Uint8Array(got);
+        let off = 0;
+        for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+        buf = all.buffer;
+      } else {
+        buf = await r.arrayBuffer();
+      }
+      st('已下载 ' + (buf.byteLength / 1048576).toFixed(1) + ' MB，正在解析…');
     }
-    st('已下载 ' + (buf.byteLength / 1048576).toFixed(1) + ' MB，正在解析…');
   } catch (e) {
     st('整份下载没成功（' + ((e && e.message) || e) + '），改用流式读取…');
   }

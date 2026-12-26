@@ -1,6 +1,6 @@
 /* Lucian UX/UI Prompt #351 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#351
-   刷题站落点：错题本 / 收藏列表——滚动越快，列表行越往滚动方向倾一点、轻微拉伸，停下立刻弹回。
-   慢速滚动几乎不倾（≤0.6°），不影响读题；prefers-reduced-motion 下完全不倾。 */
+   刷题站落点：错题本 / 收藏列表——滚动时列表行只做极轻的倾斜（≤1°），停下立刻回正，不飘。
+   倾斜量压得很低，几乎不影响读题；prefers-reduced-motion 下完全不倾。 */
 (function () {
   'use strict';
   if (window.__ux351) return;
@@ -11,7 +11,7 @@
   if (rm) return;
 
   var SEL = '.wi';            /* 错题本 / 收藏 的列表行 */
-  var MAX_DEG = 4.2, GAIN = 3.0;
+  var MAX_DEG = 0.8, GAIN = 0.8;
   var lastY = window.scrollY || 0, lastT = performance.now();
   var vel = 0, skew = 0, vv = 0, raf = 0, rows = [];
 
@@ -30,8 +30,8 @@
     var now = performance.now();
     if (now - lastT > 80) vel *= 0.55;
     var target = Math.max(-MAX_DEG, Math.min(MAX_DEG, -vel * GAIN));
-    vv += (target - skew) * 0.28;
-    vv *= 0.74;
+    vv += (target - skew) * 0.5;
+    vv *= 0.5;
     skew += vv;
     if (!rows.length) pick();
     for (var i = 0; i < rows.length; i++) {

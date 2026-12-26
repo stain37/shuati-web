@@ -29,6 +29,11 @@
   function closeOthers() {
     var all = document.querySelectorAll('.mask.show');
     for (var i = 0; i < all.length; i++) all[i].classList.remove('show');
+    /* 顺手清掉设置抽屉的让位状态，避免抽屉被关后页面一直偏左 */
+    try {
+      document.body.classList.remove('set-open');
+      ['bnav', 'nav'].forEach(function (id) { var el = document.getElementById(id); if (el) el.style.removeProperty('right'); });
+    } catch (e) {}
   }
 
   function makeBase(o) {

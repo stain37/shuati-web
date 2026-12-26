@@ -3,20 +3,27 @@
    复用 style.css 的 .mask / .sheet / .btn / .field 等基础样式，
    这里只补弹窗内部的结构样式。
    ============================================================ */
-.bfMask{align-items:center;justify-content:center}
-.bfSheet{max-width:520px;border-radius:var(--r-l);max-height:88vh;animation:bfPop .18s ease}
+.bfMask{align-items:center;justify-content:center;padding:18px;background:rgba(15,23,42,.42);backdrop-filter:blur(2px)}
+html[data-style][data-style] .bfSheet{border-radius:22px!important}
+.bfSheet{max-width:440px;width:100%;border-radius:22px!important;max-height:86vh;overflow:auto;padding:18px 14px 14px;
+  border:1px solid var(--line);background:var(--card);box-shadow:0 26px 60px -22px rgba(15,23,42,.5);animation:bfPop .18s ease}
 @keyframes bfPop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
-.bfTitle{margin:0 0 10px;font-size:16px}
-.bfDesc{margin-bottom:8px}
-.bfMsg{color:var(--bad,#dc2626);font-size:12.5px;min-height:17px;margin-top:6px}
-.bfHint{margin:6px 0 0}
-.bfChips{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.bfTitle{margin:0 6px 12px;font-size:16.5px;font-weight:800;letter-spacing:.2px}
+.bfDesc{margin:0 6px 10px;font-size:12.5px;color:var(--sub);line-height:1.65}
+.bfMsg{color:var(--bad,#dc2626);font-size:12.5px;min-height:17px;margin:6px 6px 0}
+.bfHint{margin:8px 6px 0;font-size:12.5px}
+.bfChips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 6px 0}
 .bfChip{font-size:12.5px;padding:5px 11px}
-.bfBody{font-size:13.5px;line-height:1.8;color:var(--text)}
-.bfList{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg2);margin:6px 0 4px}
-.bfItem{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:11px 13px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px}
-.bfItem:last-child{border-bottom:0}
-.bfItem:hover{background:var(--primary-weak)}
-.bfItem.off{color:var(--sub);cursor:not-allowed}
-.bfItemT{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bfItemN{flex:0 0 auto;font-size:12px;color:var(--sub)}
+.bfBody{font-size:13.5px;line-height:1.8;color:var(--text);padding:0 6px}
+.bfList{max-height:56vh;overflow:auto;margin:2px 0 6px;padding:4px;display:flex;flex-direction:column;gap:2px;
+  border:1px solid var(--line);border-radius:16px;background:var(--card2)}
+.bfItem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;border:0;border-radius:12px;
+  background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;transition:background .15s}
+.bfItem:hover{background:var(--card)}
+.bfItem:active{background:var(--primary-weak)}
+.bfItem.off{color:var(--sub);cursor:not-allowed;opacity:.55}
+.bfItemT{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.bfItemN{flex:0 1 auto;max-width:48%;font-size:11.5px;color:var(--sub);text-align:right;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bfSheet .tools{margin-top:8px}
+.bfSheet .btn{min-height:34px}
