@@ -589,10 +589,6 @@
     });
   }
 
-  document.addEventListener('click', function (ev) {
-    var b = ev.target && ev.target.closest && ev.target.closest('#ntOpen');
-    if (b) { location.hash = '#/notes'; }
-  });
   window.__ntOpenBound = 1;
 
   /* 站内深链：笔记里点 #/lec/<key> 直接开讲义面板，不切页面 */
