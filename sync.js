@@ -1466,7 +1466,7 @@ function syncBlockBind() {
 function syncCardHtml() {
   const L = [];
   L.push('<div class="card kbcard">');
-  L.push('<div class="kbhead">云同步 <span class="small muted">用一个私有仓库当云盘（GitHub / 码云）：电脑 ↔ 手机都能读同一份记录</span></div>');
+  L.push('<div class="kbhead">云同步</div>');
   L.push('<div class="tools"><span id="syncStatusLine">' + syncStatusHtml() + '</span><span class="syncSpin small muted" style="display:none">同步中…</span><span class="aistate" id="syncState"></span></div>');
   L.push('<div id="syncBlockWrap">' + syncBlockedHtml() + syncAuthHtml() + '</div>');
   L.push('<div class="tools"><span class="tl">云盘</span><select class="num" id="syncProvider">'
@@ -1485,10 +1485,7 @@ function syncCardHtml() {
     + '<label class="chk"><input type="checkbox" id="syncAuto"' + (SYC.auto ? ' checked' : '') + '> 自动同步</label>'
     + '<span class="tl">每隔</span><input class="num" id="syncAutoMin" style="width:60px" value="' + esc(String(SYC.autoMin)) + '"><span class="tl">分钟传一次</span>'
     + '<span class="small muted">0–120；填 0 = 只手动点。改动仍然随时会记，只是攒够这个间隔再一起传。</span></div>');
-  L.push('<div class="tools">' + SYNC_SCOPES.map(x => '<label class="chk" title="' + esc(x.tip) + '"><input type="checkbox" class="syncScope" data-k="' + x.k + '"' + (SYC.scope[x.k] ? ' checked' : '') + '> ' + esc(x.label) + '</label>').join('') + '</div>');
-  L.push('<div class="tools"><span class="tl">标签</span><span class="small">' + syncTagDiagHtml() + '</span></div>');
-  L.push('<div class="tools"><span class="tl">本机</span><span class="small">' + syncExtraDiagHtml() + '</span></div>');
-  L.push('<div class="tools"><span class="tl">流量</span><span class="small">' + syncNetHtml() + '</span></div>');
+  L.push('<div class="tools">' + SYNC_SCOPES.filter(x => x.k !== 'lecnotes').map(x => '<label class="chk" title="' + esc(x.tip) + '"><input type="checkbox" class="syncScope" data-k="' + x.k + '"' + (SYC.scope[x.k] ? ' checked' : '') + '> ' + esc(x.label) + '</label>').join('') + '</div>');
   L.push('<div class="actions"><button class="btn primary" id="syncNow">立即同步（先拉后推）</button>'
     + '<button class="btn" id="syncPull">只从云端合并下来</button>'
     + '<button class="btn" id="syncHardPullTags" title="标签按逐题时间戳合并；手机上写过旧标签后，云端那份会被当成更旧而拉不下来。这个不管时间戳。">标签：强制用云端覆盖本机</button>'
@@ -1497,39 +1494,6 @@ function syncCardHtml() {
   L.push('<div class="actions"><button class="btn" id="syncCopyCfg">复制「一键配置」链接（发给手机，点开自动填好）</button></div>');
   L.push('<div class="small muted" style="margin-top:8px">同步内容里 <b>不含</b>：站点外观设置（换主题、字号只跟这台设备）。「自己导入的资料库」「考点标签」各有一个勾选，勾上就一起同步；资料库要传正文（几 MB），考点词表和标签很小。token 只存在这台设备的浏览器里，不会进同步内容。</div>');
   L.push('<div class="hint" id="syncLogBox" style="margin-top:10px;font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap"></div>');
-  L.push('</div>');
-  return L.join('');
-}
-function syncHelpHtml() {
-  const url = location.origin + location.pathname;
-  const p = syncP();
-  const isGit = SYC.provider === 'github';
-  const L = [];
-  L.push('<div class="card kbcard">');
-  L.push('<div class="kbhead">怎么让手机和电脑通上（当前：' + esc(p.label) + '）</div>');
-  L.push('<div class="small">1）先准备一个<b>私有仓库</b>和一枚 <b>' + esc(p.tokenLabel) + '</b>：'
-    + (isGit
-      ? '<b>token</b> 去 github.com/settings/tokens 生成（classic 勾 <code>repo</code>；或 fine-grained 只勾这个仓库的 <b>Contents: Read and write</b>）。'
-        + '仓库点上面的「创建私有仓库」就能建。'
-      : '<b>私人令牌</b>去 gitee.com → 头像 → 设置 → 安全设置 → 私人令牌（勾 <code>projects</code>）。'
-        + '仓库去 gitee.com/projects/new 新建，<b>一定要选「私有」</b>。')
-    + '</div>');
-  L.push('<div class="small" style="margin-top:6px">2）在这里填好<b>仓库</b>和 <b>' + esc(p.tokenLabel) + '</b>，点「测试连接」→「立即同步」。云端就有第一份数据了。</div>');
-  L.push('<div class="small" style="margin-top:6px">3）手机浏览器打开同一个网址 <code>' + esc(url) + '</code>（可以「添加到主屏幕」，像 App 一样用）：'
-    + '<button class="btn tiny" id="syncCopyUrl">复制网址</button></div>');
-  L.push('<div class="small" style="margin-top:6px">4）手机上进<b>设置 → 云同步</b>，把<b>同样的仓库、同一枚 token</b> 填进去，「立即同步」。之后就自动互传了：手机做的题回电脑能看见，电脑写的解析回手机也能看见。'
-    + '　（懒人办法：电脑这边配好后点上面的「复制一键配置链接」，把链接发到手机点开，它会自己填好并同步，不用手打。）</div>');
-  L.push('<div class="small muted" style="margin-top:6px">换云盘服务商：把上面的「云盘」换成码云（国内快很多），分支会自动从 <code>main</code> 换成 <code>master</code>，其余照填即可；两边用的是各自独立的仓库，互不影响。</div>');
-  L.push('<div class="note" style="margin-top:10px"><b>关于 token（重要）</b>：它相当于这个仓库的钥匙，只存在你的浏览器里。'
-    + (isGit
-      ? '更安全的做法是用 <b>fine-grained token</b>：GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 只勾 <b>Only select repositories: ' + esc(SYC.repo || 'shuati-sync') + '</b>，权限只给 <b>Contents: Read and write</b>。'
-        + '这样即使 token 泄露，别人也只能碰这一个私有仓库，动不了你别的代码。用经典 token（ghp_…）的话要带 <code>repo</code> 权限，权限偏大，别在公共电脑上填。'
-      : '码云的私人令牌在「设置 → 安全设置 → 私人令牌」里生成（勾 <code>projects</code> 就够了），可以随时删除作废。'
-        + '注意：码云新建仓库默认是<b>公开</b>的，务必自己确认仓库是「私有」，别把刷题记录公开出去。')
-    + '</div>');
-  L.push('<div class="small muted" style="margin-top:8px">合并规则：<b>谁的时间戳新用谁的</b>；删掉的记录会在 7 天内带着「墓碑」传播，不会被另一台机器复活。'
-    + '每次同步在仓库里留一个提交，历史都能翻：改坏了就在 ' + esc(p.label) + ' 上回退到上一个提交，然后再同步一次。</div>');
-  L.push('<div class="small muted" style="margin-top:4px">冲突了怎么办：两台设备同时改同一条，会以后同步那台的时间戳为准（不会丢整份数据，只是这一条以新为准）。</div>');
   L.push('</div>');
   return L.join('');
 }
@@ -1615,7 +1579,6 @@ function syncFillForm() {
 function syncQuickCfgHtml() {
   return '<div class="card kbcard" id="syncQuick">'
     + '<div class="kbhead">一键识别（粘贴就行，不用手打）</div>'
-    + '<div class="small muted" style="margin-bottom:6px">把「一键配置」链接、别人发你的那段配置、或者 <code>owner/repo</code> + 一行 token 粘进来，自动认服务商 / 属主 / 仓库 / 分支 / token。手机上可以直接读剪贴板。</div>'
     + '<textarea id="syncPasteBox" rows="3" placeholder="粘贴链接或配置…（也可以只粘仓库地址和 token）" style="width:100%;box-sizing:border-box;height:96px;max-height:240px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12.5px"></textarea>'
     + '<div class="actions" style="margin-top:8px;flex-wrap:wrap">'
     + '<button class="btn primary" id="syncGuessGo">识别并填入</button>'
@@ -1624,7 +1587,7 @@ function syncQuickCfgHtml() {
     + '</div><div class="small" id="syncGuessHint" style="margin-top:6px"></div></div>';
 }
 function renderSync() {
-  $('view').innerHTML = '<h2 class="sec">云同步</h2>' + syncQuickCfgHtml() + syncCardHtml() + syncHelpHtml();
+  $('view').innerHTML = '<h2 class="sec">云同步</h2>' + syncQuickCfgHtml() + syncCardHtml();
   syncPaintStatus();
   syncAuthBind();
   syncBind();
@@ -1768,7 +1731,7 @@ function syncTopBtn() {
     btn = document.createElement('button');
     btn.className = 'btn tg'; btn.id = 'btnGoSync';
     const kb = document.getElementById('btnGoKb');
-    if (kb && kb.parentNode) kb.parentNode.insertBefore(btn, kb.nextSibling);
+    if (kb && kb.parentNode) kb.parentNode.insertBefore(btn, kb);   /* m23601：同步在 AI 左边（AI 在云同步右边） */
     else document.querySelector('.top .row').appendChild(btn);
     btn.addEventListener('click', ev => {
       if (ev.shiftKey || ev.altKey) { go('#/sync'); return; }        /* Shift / Alt + 点 = 打开设置页 */
@@ -1779,7 +1742,9 @@ function syncTopBtn() {
   }
   /* 底栏其它入口都是「图标 + 文字」；同步也保持同样的结构（busy / 失败时换个字） */
   const syncLabel = SYNC_BUSY ? '同步中' : (SYC.lastErr ? '同步!' : '同步');
-  btn.innerHTML = '<i class="bn-ic">⟳</i><span>' + syncLabel + '</span>';
+  btn.innerHTML = '<i class="bn-ic">⟳</i>';
+  btn.setAttribute('aria-label', '云同步：' + syncLabel);
+  btn.classList.toggle('sync-busy', !!SYNC_BUSY);
   btn.title = (syncReady() ? ('云同步：' + syncSlug() + '（点一下 = 立即同步；Shift+点 或 右键 = 打开设置）　' + syncAgo(SYC.lastAt)) : '云同步：还没配置（点一下去填）')
     + (SYC.lastErr ? ('　上次失败：' + (SYC.lastErr.message || SYC.lastErr.status || '')) : '');
   btn.style.color = SYC.lastErr ? 'var(--bad)' : '';
@@ -1795,7 +1760,7 @@ function syncHomeCard() {
   card.className = 'card';
   card.style.marginBottom = '12px';
   if (!syncReady()) {
-    card.innerHTML = '<b>云同步</b> <span class="small muted">让手机和电脑共用一份刷题记录（可选，用 GitHub / 码云 私有仓库）</span>'
+    card.innerHTML = '<b>云同步</b>'
       + '<div class="actions" style="margin-top:8px"><button class="btn small" id="syncHomeGo">去配置</button></div>';
   } else {
     card.innerHTML = '<b>云同步</b> <span class="small muted">' + esc(syncSlug()) + '　' + esc(SYC.lastErr ? '上次失败：' + SYC.lastErr : '上次同步：' + syncAgo(SYC.lastAt)) + '</span>'

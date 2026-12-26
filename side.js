@@ -16,6 +16,9 @@
   function $(id) { return document.getElementById(id); }
   function wide() { try { return window.matchMedia(WIDE).matches; } catch (e) { return false; } }
 
+  var W_KEY = 'qbank.qside.w.v1', W_DEF = 320, W_MIN = 320, W_MAX = 420;
+  function widthNow() { try { var w = parseFloat(localStorage.getItem(W_KEY)); return (w >= W_MIN && w <= W_MAX) ? w : W_DEF; } catch (e) { return W_DEF; } }
+  function applyWidth() { try { document.documentElement.style.setProperty('--qside-w', Math.round(widthNow()) + 'px'); } catch (e) {} }
   var S = { open: true, q: '', closed: {}, ai: false, scope: 'both', logic: 'or', selmode: false, sel: {}, star: {} };
   var MT = { q: '', terms: [] };      /* 当前匹配上下文（paint 里算一次，catHtml 复用） */
   (function () {
@@ -24,8 +27,8 @@
       S.open = v.open !== false;
       S.closed = v.closed && typeof v.closed === 'object' ? v.closed : {};
       S.ai = !!v.ai;
-      S.scope = (v.scope === 'cat' || v.scope === 'bank') ? v.scope : 'both';
-      S.logic = v.logic === 'and' ? 'and' : 'or';
+      S.scope = 'both';
+      S.logic = 'or';
       S.star = v.star && typeof v.star === 'object' ? v.star : {};
       (function migStar() {                    /* 多方案：老 key 是 c:<目录>，归到默认方案 */
         var out = {}, ch = false;
@@ -95,27 +98,16 @@
     a.setAttribute('aria-label', '题库侧栏');
     a.innerHTML =
       '<div class="qs-head"><span class="qs-brand">📚 题库</span><span class="spacer-grow"></span>'
-      + '<button type="button" class="qs-ico" id="qsDir" title="新建文件夹">📁＋</button>'
+      + '<button type="button" class="qs-ico" id="qsDir" title="新建文件夹">＋</button>'
       + '<button type="button" class="qs-ico" id="qsSel" title="多选：批量移动 / 删除">☑</button>'
-      + '<button type="button" class="qs-ico" id="qsNew" title="新建 / 导入题库">＋</button>'
+      + '<button type="button" class="qs-ico" id="qsNew" title="新建 / 导入题库">📥</button>'
       + '<button type="button" class="qs-ico" id="qsClose" title="收起侧栏（Alt+Q）">«</button></div>'
       + '<div class="qs-scb"><span class="qs-sl">方案</span>'
       + '<select id="qsScheme" class="qs-selscheme" title="同一批题库，换一套文件夹方案"></select>'
-      + '<button type="button" class="qs-ico qs-ico-sm" id="qsSchemeNew" title="新建方案（复制当前方案的文件夹）">＋</button>'
-      + '<button type="button" class="qs-ico qs-ico-sm" id="qsSyncTags" title="把新打的考点标签一键同步进当前方案（考点方案用）">↻</button>'
-      + '<button type="button" class="qs-ico qs-ico-sm" id="qsSchemeMore" title="重命名 / 删除 / 设为默认方案">⋯</button></div>'
+      + '<button type="button" class="qs-ico qs-ico-sm" id="qsSyncTags" title="同步考点标签到当前方案">↻</button>'
+      + '<button type="button" class="qs-ico qs-ico-sm" id="qsSchemeMore" title="方案操作">⋯</button></div>'
       + '<div class="qs-search"><label class="qs-find"><i>⌕</i><input id="qsQ" type="text" placeholder="搜题库 / 文件夹…" autocomplete="off" enterkeyhint="search"></label>'
       + '<button type="button" class="qs-ai" id="qsAi" title="相似度搜索：按字面相似度匹配（不扩展词、不调用 AI）"><span>✨</span></button></div>'
-      + '<div class="qs-opts">'
-      + '<label title="搜哪一类">搜 '
-      + '<select id="qsScope" class="qs-sel">'
-      + '<option value="both">两个都搜</option><option value="cat">只搜文件夹</option><option value="bank">只搜题库</option>'
-      + '</select></label>'
-      + '<label title="并集＝命中任意一个词就算；交集＝每个词都得命中（更准）">'
-      + '<select id="qsLogic" class="qs-sel">'
-      + '<option value="or">并集</option><option value="and">交集</option>'
-      + '</select></label>'
-      + '</div>'
       + '<div class="qs-ainote" id="qsAiNote" hidden></div>'
       + '<div class="qs-list" id="qsList"></div>'
       + '<div class="qs-bulk" id="qsBulk" hidden><span id="qsBulkN">已选 0</span>'
@@ -125,7 +117,8 @@
       + '<button type="button" data-b="addsch">加入方案…</button>'
       + '<button type="button" data-b="del" class="danger">删除</button>'
       + '<button type="button" data-b="off">取消</button></div>'
-      + '<div class="qs-foot"><span id="qsStat"></span><button type="button" class="qs-all" id="qsAll">全部题库 ›</button></div>';
+      + '<div class="qs-foot"><span id="qsStat"></span><button type="button" class="qs-all" id="qsAll">全部题库 ›</button></div>'
+      + '<div class="qs-resize" id="qsResize" title="拖动调整宽度"></div>';
     document.body.appendChild(a);
 
     var mask = document.createElement('div');
@@ -187,9 +180,32 @@
       if (e.key === 'Escape') { e.target.value = ''; S.q = ''; paint(); }
     });
     (function () {
-      var sc = $('qsScope'), lg = $('qsLogic');
-      if (sc) { sc.value = S.scope; sc.onchange = function () { S.scope = sc.value; save(); paint(); }; }
-      if (lg) { lg.value = S.logic; lg.onchange = function () { S.logic = lg.value; save(); paint(); }; }
+      var rz = $('qsResize');
+      if (!rz) return;
+      var on = false, sw = 0, sx = 0;
+      function wNow() {
+        try { var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--qside-w')) || W_DEF; return v; } catch (e) { return W_DEF; }
+      }
+      rz.addEventListener('pointerdown', function (ev) {
+        if (!wide()) return;
+        ev.preventDefault();
+        on = true; sx = ev.clientX; sw = wNow();
+        try { rz.setPointerCapture(ev.pointerId); } catch (e) {}
+        document.body.classList.add('qs-resizing');
+      });
+      rz.addEventListener('pointermove', function (ev) {
+        if (!on) return;
+        var w = Math.max(W_MIN, Math.min(W_MAX, sw + (ev.clientX - sx)));
+        try { document.documentElement.style.setProperty('--qside-w', Math.round(w) + 'px'); } catch (e) {}
+      });
+      function stopDrag() {
+        if (!on) return;
+        on = false;
+        document.body.classList.remove('qs-resizing');
+        try { localStorage.setItem(W_KEY, String(Math.round(wNow()))); } catch (e) {}
+      }
+      rz.addEventListener('pointerup', stopDrag);
+      rz.addEventListener('pointercancel', stopDrag);
     })();
     var list = $('qsList');
     list.addEventListener('click', onListClick);
@@ -218,6 +234,7 @@
     if (S.open) { try { var i = $('qsQ'); if (i) i.focus({ preventScroll: true }); } catch (e) {} }
   }
   function apply() {
+    applyWidth();
     document.body.classList.toggle('qside-open', !!S.open && wide());
     document.body.classList.toggle('qside-drawer', !!S.open && !wide());
     document.body.classList.toggle('qside-closed', !S.open);
@@ -414,7 +431,7 @@
       '<i class="qs-ring" style="--p:' + pct.toFixed(1) + '%;--qc:' + qc + '"'
         + ' title="已做 ' + nD + ' / 共 ' + nQ + ' 题' + (nQ > nD ? '（还差 ' + (nQ - nD) + ' 题）' : '（全部做完了）') + '"></i>';
     return '<div class="qs-row' + (cur ? ' on' : '') + (sel ? ' sel' : '') + '" data-bank="' + E(b.id) + '" draggable="true" '
-      + 'style="--qs-ind:' + (10 + depth * 18) + 'px;--qs-d:' + Math.min(depth, 4) + '">'
+      + 'style="--qs-ind:' + (10 + depth * 32) + 'px;--qs-d:' + Math.min(depth, 4) + '">'
       + (S.selmode ? '<i class="qs-ck' + (sel ? ' on' : '') + '" data-ck="' + E(sk) + '"></i>' : '')
       + '<span class="qs-dot' + (b.source === 'local' ? ' loc' : '') + '"></span>'
       + '<div class="qs-main"><b title="' + E(b.title) + '">' + E(b.title) + '</b>'
@@ -434,7 +451,7 @@
   /* 递归：一个目录 = 一行标题 + 子目录 + 里面的题库 */
   function catHtml(c, depth, bm, q, hit) {
     var kidsArr = kids(c.id);
-    var ownBanks = (bm[c.id] || []);
+    var ownBanks = tagScheme() ? [] : (bm[c.id] || []);   /* m24643：考点方案下侧栏先只显示考点，不摊题目行 */
     var qLow = q;
     var sc = MT.scope || 'both';
     function keepBank(b) {
@@ -461,12 +478,12 @@
     else show = selfHit || shownBanks.length > 0 || subCount > 0;
     if (!show) return '';
     hit.n += shownBanks.length;
-    var folded = !!S.closed[c.id] && !qLow;
+    var folded = (S.closed[c.id] !== false) && !qLow;   /* m24643：目录默认全部收起（false = 手动展开） */
     var total = ownBanks.length + kidsArr.length;
     var isTagC = String(c.id).indexOf('tgcat:') === 0 || String(c.id).indexOf('tgb:') === 0 || (tagScheme() && /^(tbs:|tbc:)/.test(String(c.id)));
     return '<div class="qs-cat' + (folded ? ' folded' : '') + '" data-cat="' + E(c.id) + '">'
       + '<button type="button" class="qs-ch" data-fold="' + E(c.id) + '" data-drop="' + E(c.id) + '" '
-      + 'style="--qs-ind:' + (6 + depth * 18) + 'px;--qs-d:' + Math.min(depth, 4) + '" draggable="true">'
+      + 'style="--qs-ind:' + (6 + depth * 32) + 'px;--qs-d:' + Math.min(depth, 4) + '" draggable="true">'
       + (S.selmode ? '<i class="qs-ck' + (S.sel['c:' + c.id] === 1 ? ' on' : '') + '" data-ck="c:' + E(c.id) + '"></i>' : '')
       + '<i class="qs-caret">' + (total ? '▾' : '·') + '</i><i class="qs-folder">📁</i>'
       + '<span class="qs-ct' + (isTagC ? ' qs-ct-open' : '') + '"'
@@ -510,9 +527,8 @@
     var el = $('qsAiNote');
     if (!el) return;
     if (!S.ai) { el.hidden = true; el.textContent = ''; return; }
-    el.hidden = false;
-    if (q.length < 2) el.textContent = '✨ 相似度搜索已开：输 2 个字以上，按字面相似度找（不扩展词、不调用 AI）';
-    else el.textContent = '✨ 相似度搜索：按查询与文本的字面相似度匹配，越像排越前（不扩展词、不调用 AI）';
+    el.hidden = true;
+    el.textContent = '';
   }
   function aiSchedule(q) {
     /* 不发网络请求、不扩展词；相似度在 hits() 里同步算 */
@@ -526,8 +542,8 @@
     var q = (S.q || '').trim().toLowerCase();
     MT.q = q;
     MT.toks = qTokens(q);
-    MT.logic = S.logic;
-    MT.scope = S.scope;
+    MT.logic = 'or';
+    MT.scope = 'both';
     MT.terms = aiTerms(q);
     MT.wmap = {};
     if (AIQ.q === q && AIQ.terms.length) {
@@ -568,9 +584,7 @@
     var st = $('qsStat');
     if (st) {
       var nCat = hit.c || 0, nBank = hit.n + rootBanks.length;
-      var hitTxt = S.scope === 'cat' ? ('命中 ' + nCat + ' 个文件夹')
-        : S.scope === 'bank' ? ('命中 ' + nBank + ' 个题库')
-          : ('命中 ' + nCat + ' 个文件夹 · ' + nBank + ' 个题库');
+      var hitTxt = '命中 ' + nCat + ' 个文件夹 · ' + nBank + ' 个题库';
       st.innerHTML = (q ? hitTxt : (tagScheme()
         ? ('共 ' + ((tagTot && tagTot.tags) || (CAT.all() || []).filter(function (c) { return String(c.id).indexOf('tgcat:') === 0; }).length) + ' 个考点 · ' + nq + ' 题')
         : ('共 ' + allB.length + ' 个题库 · ' + nq + ' 题')))
@@ -598,12 +612,20 @@
     } catch (e) {}
     return id;
   }
+  function schemeAllowed(s) {
+    if (!s) return false;
+    if (String(s.name || '').indexOf('系统分类') === 0) return true;
+    try { return !!(SCM.schemeOf && (SCM.schemeOf(s.id) || {}).tax === true); } catch (e) { return false; }
+  }
+  function schemeLabel(s) {
+    return String(s.name || '').indexOf('系统分类') === 0 ? '系统分类' : '考点分类';
+  }
   function paintSchemes() {
     var sel = $('qsScheme');
     if (!sel || !window.SCM) return;
     var cur = sid();
-    var html = (SCM.list() || []).map(function (s) {
-      return '<option value="' + E(s.id) + '"' + (s.id === cur ? ' selected' : '') + '>' + E(s.name) + '</option>';
+    var html = (SCM.list() || []).filter(schemeAllowed).map(function (s) {
+      return '<option value="' + E(s.id) + '"' + (s.id === cur ? ' selected' : '') + '>' + E(schemeLabel(s)) + '</option>';
     }).join('');
     if (sel.innerHTML !== html) sel.innerHTML = html;
     try { sel.value = cur; } catch (e) {}
@@ -621,7 +643,7 @@
     S.q = '';
     try { var q = $('qsQ'); if (q) q.value = ''; } catch (e) {}
     schemeReload();
-    try { toast('已切到方案：' + SCM.curName(), 1500, 'ok'); } catch (e) {}
+    try { toast('已切换方案', 1200, 'ok'); } catch (e) {}
   }
   function askText(o) {
     if (window.BFUI && BFUI.prompt) return BFUI.prompt(o);
@@ -642,99 +664,49 @@
   function schemeMore() {
     if (!window.SCM) return;
     var isDef = sid() === SCM.DEF;
-    var isTag = false, curBig = false, curTax = false;
-    try {
-      var sp = SCM.schemeOf ? SCM.schemeOf() : null;
-      isTag = !!(SCM.tagMode && SCM.tagMode());
-      curBig = !!(sp && sp.big);
-      curTax = !!(sp && sp.tax);
-    } catch (e0) {}
     qsModal({
-      title: '方案：' + E(SCM.curName()),
-      html: '<div class="qs-tgs"><button type="button" class="qs-tg" data-t="ren">重命名当前方案</button>'
-        + '<button type="button" class="qs-tg" data-t="reset">⟲ 一键恢复默认状态（按考点重建）</button>'
-        + '<button type="button" class="qs-tg" data-t="tagnew">＋ 按小标签自动分（读现有考点标签）</button>'
-        + (isTag ? '<button type="button" class="qs-tg" data-t="tax">' + (curTax ? '☑ 按三级索引分层（科目 › 讲义章 › 考点）' : '☐ 按三级索引分层（科目 › 讲义章 › 考点）') + '</button>' : '')
-        + (isTag && !curTax ? '<button type="button" class="qs-tg" data-t="big">' + (curBig ? '☑ 再按大标签分一层（生理/生化/内外科…）' : '☐ 再按大标签分一层（生理/生化/内外科…）') + '</button>' : '')
-        + (SCM.defaultId && SCM.defaultId() === SCM.current()
-            ? '<button type="button" class="qs-tg" data-t="undefault">☆ 取消默认（下次打开用上次的）</button>'
-            : '<button type="button" class="qs-tg" data-t="default">★ 设为默认方案（每次打开都用它）</button>')
-        + '<button type="button" class="qs-tg" data-t="sync">↻ 同步新标签到当前方案</button>'
-        + '<button type="button" class="qs-tg" data-t="exp">⬇ 导出当前方案（.scheme.json）</button>'
-        + '<button type="button" class="qs-tg" data-t="expall">⬇ 导出现有所有二级标签（.md；多个打 ZIP，可选带统计）</button>'
-        + '<button type="button" class="qs-tg" data-t="imp">⬆ 从文件导入方案</button>'
-        + (isDef ? '' : '<button type="button" class="qs-tg" data-t="del">删除当前方案（题库不受影响）</button>')
-        + '</div>'
-        + '<div class="small muted" style="margin-top:8px">导出的文件里只有<b>文件夹结构和每个题库放在哪个文件夹</b>；题目本体在题库里，不跟着走。</div>',
+      title: '方案',
+      html: '<div class="qs-tgs">'
+        + '<button type="button" class="qs-tg" data-t="reset">恢复默认状态</button>'
+        + '<button type="button" class="qs-tg" data-t="sync">同步</button>'
+        + '<button type="button" class="qs-tg" data-t="exp">导出</button>'
+        + (isDef ? '' : '<button type="button" class="qs-tg" data-t="del">删除</button>')
+        + '</div>',
       buttons: [{ t: '关闭', val: null }],
       onPick: function (t) { return { ok: true, act: t }; }
     }).then(function (r) {
       if (!r || !r.ok) return;
-      if (r.act === 'ren') {
-        askText({ title: '重命名方案', label: '新名称', value: SCM.curName() }).then(function (v) {
-          if (v == null || !String(v).trim()) return;
-          SCM.rename(SCM.current(), v); paintSchemes();
-          try { toast('已改名', 1200, 'ok'); } catch (e) {}
-        });
-      } else if (r.act === 'reset') {
+      if (r.act === 'reset') {
         var cf2 = (window.BFUI && BFUI.confirm) ? BFUI.confirm.bind(BFUI) : function (o) { return Promise.resolve(window.confirm(o.title)); };
-        cf2({ title: '恢复默认状态（按考点分）？', danger: true, okText: '恢复',
-          html: '会把<b>所有分类方案</b>删掉，然后按你题库里现有的考点标签，重建一套「考点分类」并设为默认。<br>题库、题目、作答记录、错题本、收藏都不受影响。' }).then(function (ok2) {
+        cf2({ title: '恢复默认状态？', danger: true, okText: '恢复',
+          html: '按题库里现有的考点标签，重建「考点分类」。题库和记录不变。' }).then(function (ok2) {
             if (!ok2) return;
             var nid = '';
-            try { nid = SCM.resetToTags ? SCM.resetToTags('考点分类') : ''; } catch (e) {}
+            try { nid = SCM.resetToTags ? SCM.resetToTags('考点分类', true) : ''; } catch (e) {}
             schemeReload();
             try {
               var tags = (SCM.smallTags ? SCM.smallTags() : []).length;
-              toast(nid ? ('已恢复：新建「考点分类」' + tags + ' 个小标签文件夹，并设为默认') : '没恢复成功：题库里可能还没有考点标签', 3200, nid ? 'ok' : '');
+              toast(nid ? ('已恢复：' + tags + ' 个考点文件夹') : '题库里还没有考点标签', 2600, nid ? 'ok' : '');
             } catch (e) {}
           });
-      } else if (r.act === 'tagnew') {
-        askText({ title: '按小标签建方案', label: '方案名称（按题目现在的小考点标签自动建文件夹；没有小标签的题不分类）', value: '考点分类 ' + ((SCM.list() || []).length),
-          test: function (x) { return x && String(x).trim() ? '' : '名字不能为空'; } }).then(function (v) {
-          if (v == null) return;
-          var nid = SCM.makeTagScheme(v, false);
-          if (!nid) return;
-          schemeReload();
-          var tags = (SCM.smallTags ? SCM.smallTags() : []).length;
-          try { toast('已建「' + SCM.curName() + '」：' + tags + ' 个小标签文件夹，里面直接是题目；想按大标签再分一层，点方案右边的 ⋯', 4200, 'ok'); } catch (e) {}
-        });
-      } else if (r.act === 'tax') {
-        var onT = !curTax;
-        SCM.setTax(SCM.current(), onT);
-        schemeReload();
-        try { toast(onT ? '已按三级索引分层：科目 › 讲义章 › 考点 › 题目' : '已改回平铺：考点 › 题目', 2800, 'ok'); } catch (e) {}
-      } else if (r.act === 'big') {
-        var on = !curBig;
-        SCM.setBig(SCM.current(), on);
-        schemeReload();
-        try { toast(on ? '已按大标签分两层：大标签 › 小标签 › 题目' : '已改回平铺：小标签 › 题目', 2600, 'ok'); } catch (e) {}
-      } else if (r.act === 'default') {
-        SCM.setDefault(SCM.current());
-        schemeReload();
-        try { toast('已设为默认：「' + SCM.curName() + '」，以后打开就用它', 2600, 'ok'); } catch (e) {}
-      } else if (r.act === 'undefault') {
-        SCM.setDefault('');
-        schemeReload();
-        try { toast('已取消默认方案', 1800, 'ok'); } catch (e) {}
       } else if (r.act === 'sync') {
         var a0 = SCM.syncTagTree ? SCM.syncTagTree() : 0;
         schemeReload();
-        try { toast(a0 ? ('补了 ' + a0 + ' 个新标签文件夹') : '没有新标签，文件夹已是最新', 2000, 'ok'); } catch (e) {}
-      } else if (r.act === 'expall') {
-        exportAllTags();
+        try { toast(a0 ? ('补了 ' + a0 + ' 个新文件夹') : '已是最新', 1800, 'ok'); } catch (e) {}
       } else if (r.act === 'exp') {
         schemeExport();
-      } else if (r.act === 'imp') {
-        schemeImport();
       } else if (r.act === 'del') {
         var cf = (window.BFUI && BFUI.confirm) ? BFUI.confirm.bind(BFUI) : function (o) { return Promise.resolve(window.confirm(o.title)); };
-        cf({ title: '删除方案「' + SCM.curName() + '」？', html: '只删这套文件夹结构，题库和作答记录都不会删。', okText: '删除', danger: true }).then(function (ok) {
+        cf({ title: '删除方案？', html: '题库和记录都不会删。', okText: '删除', danger: true }).then(function (ok) {
           if (!ok) return;
           try { SCM.remove(SCM.current()); } catch (e) {}
+          try {
+            var left = (SCM.list() || []).filter(schemeAllowed);
+            if (left.length && left[0].id !== SCM.current()) SCM.switchTo(left[0].id);
+          } catch (e2) {}
           S.q = ''; try { var q = $('qsQ'); if (q) q.value = ''; } catch (e) {}
           schemeReload();
-          try { toast('已删除方案，回到默认方案', 1600, 'ok'); } catch (e) {}
+          try { toast('已删除', 1400, 'ok'); } catch (e) {}
         });
       }
     });
@@ -837,17 +809,16 @@
   function bindScheme() {
     var sel = $('qsScheme');
     if (sel) sel.onchange = function () { schemeSwitch(this.value); };
-    var nw = $('qsSchemeNew'); if (nw) nw.onclick = schemeNew;
     var mo = $('qsSchemeMore'); if (mo) mo.onclick = schemeMore;
     var sy = $('qsSyncTags'); if (sy) sy.onclick = function () {
       if (!window.SCM) return;
       var isTag = false;
       try { isTag = !!(SCM.tagMode && SCM.tagMode()); } catch (e0) {}
-      if (!isTag) { try { toast('当前不是考点方案：先切到「考点分类」再点 ↻', 2400); } catch (e) {} return; }
+      if (!isTag) { try { toast('当前方案没有考点文件夹', 1800); } catch (e) {} return; }
       var n = 0;
       try { n = SCM.syncTagTree ? SCM.syncTagTree() : 0; } catch (e) {}
       schemeReload();
-      try { toast(n ? ('同步完了：补了 ' + n + ' 个新文件夹') : '同步完了：没有新标签，文件夹已是最新', 2000, 'ok'); } catch (e) {}
+      try { toast(n ? ('补了 ' + n + ' 个新文件夹') : '已是最新', 1800, 'ok'); } catch (e) {}
     };
     paintSchemes();
   }
@@ -1040,14 +1011,12 @@
       + '<div class="qs-cbody"' + (closed ? ' style="display:none"' : '') + '>' + rows + brows + '</div></div>';
   }
 
-  /* 点考点文件夹（tgcat:）→ 直接跳这个考点的答题界面，从第 1 题开始。
-     返回 true 表示已经跳走了；大标签（tgb:）没有单一题集，返回 false 交给调用方。 */
+  /* 点考点 / 科目 / 章文件夹 → 直接打开这一层的「所有题合起来」题集（聚合虚拟题库）。
+     返回 true 表示已经跳走了。 */
   function openTagFolder(cid) {
     try {
       var sid = String(cid || '');
-      /* 系统 / 科目 / 主题：把下面所有考点的题合成一个题集打开 */
       if (/^(tbs:|tbc:)/.test(sid) && tagScheme() && window.SCM && SCM.tgBankId) {
-        /* 自检：这一层下面有没有题，没有就直接说清楚，别让人对着空页面猜 */
         try {
           var st0 = SCM.tagStatOf ? SCM.tagStatOf(sid) : null;
           if (st0 && !st0.n) {
@@ -1072,6 +1041,10 @@
       var tag = decodeURIComponent(sid.slice(6));
       var bid = SCM.tgBankId(tag);
       if (!bid) return false;
+      try {
+        var st1 = SCM.tagStatOf ? SCM.tagStatOf(sid) : null;
+        if (st1 && !st1.n) toast('「' + tag + '」还没有题：这个考点下暂时没有打过该标签的题', 3200);
+      } catch (eS1) {}
       try {
         if (typeof QZ === 'object' && QZ) {
           QZ.bankId = bid; QZ.filter = 'all'; QZ.subject = ''; QZ.order = null; QZ.rw = null; QZ.cur = null;
@@ -1123,9 +1096,10 @@
         return;
       }
       if (S.selmode) { selToggle('c:' + cid); paint(); return; }
-      S.closed[cid] = !S.closed[cid]; save();
+      var wasFolded = S.closed[cid] !== false;      /* m24643：默认收起，只有显式 false 才是展开 */
+      S.closed[cid] = !wasFolded; save();
       var block = fold.closest('.qs-cat');
-      if (block) block.classList.toggle('folded', !!S.closed[cid]);
+      if (block) block.classList.toggle('folded', S.closed[cid] !== false);
       return;
     }
     var more = e.target.closest('[data-more]');
@@ -2217,6 +2191,7 @@
 
   window.SIDE = {
     paint: paint,
+    openTagFolder: openTagFolder,
     open: function () { setOpen(true); },
     close: function () { setOpen(false); },
     toggle: function () { setOpen(!S.open); },
