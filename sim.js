@@ -288,7 +288,8 @@
     return '<div class="sim-mask" id="simMask" hidden>'
       + '<div class="simr" role="dialog" aria-label="相似题">'
       + '<div class="simr-bar">'
-      + '<b class="simr-title">相似题</b>'
+      + '<button type="button" class="btn simr-go" id="simrGo" title="搜索相似题" aria-label="搜索相似题">🔍</button>'
+      + '<input class="simr-q" id="simrQ" placeholder="输入题干或关键词，找相似题…" autocomplete="off">'
       + '<span class="simr-count" id="simrCount"></span>'
       + '<span class="simr-grow"></span>'
       + '<label class="simr-scope" title="同一道题（题干 + 答案相同）只留最像的一条；清完再交给 AI 挑"><input type="checkbox" id="simDedupe" checked> 自动清重</label>'
@@ -338,6 +339,16 @@
       if (navBtn) { go(S.idx + (+navBtn.getAttribute('data-simnav'))); }
     });
     m.querySelector('#simX').addEventListener('click', close);
+    (function bindSimSearch() {
+      var goB = m.querySelector('#simrGo'), qI = m.querySelector('#simrQ');
+      function runSimSearch() {
+        var t = String((qI && qI.value) || '').trim();
+        if (!t) { if (qI) qI.focus(); return; }
+        openText(t);
+      }
+      if (goB) goB.addEventListener('click', function (e) { e.preventDefault(); runSimSearch(); });
+      if (qI) qI.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runSimSearch(); } });
+    })();
     m.querySelector('#simAi').addEventListener('click', function () { aiRank({ auto: false }); });
     m.querySelector('#simRefresh').addEventListener('click', function () {
       cacheDel(qkeyOf());
@@ -382,6 +393,7 @@
     if (e.key === 'j' || e.key === 'k') { e.preventDefault(); e.stopPropagation(); go(S.idx + (e.key === 'j' ? 1 : -1)); return; }
     /* 面板开着的时候别让答题页的 A–H / Enter 快捷键生效 */
     var tag = (e.target && e.target.tagName) || '';
+    if ((tag === 'INPUT' || tag === 'TEXTAREA') && e.key !== 'Escape') return;
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.metaKey && !e.ctrlKey) e.stopPropagation();
   }
 
@@ -390,7 +402,11 @@
     var s = String((q && q.stem) || '');
     s = s.replace(/[\s\u3000]+/g, '').replace(/[，。、；：？！,.;:!?“”\"'‘’（）()【】\[\]《》<>~…—-]/g, '').toLowerCase();
     if (!s) s = 'id:' + ((q && q.id) != null ? q.id : '');
-    return s;
+    /* m22184：选项也算进去——题干一样但选项不同的，不算同一道题 */
+    var op = (q && q.options) ? q.options.map(function (o) {
+      return String(o || '').replace(/[\s\u3000]+/g, '').replace(/[，。、；：？！,.;:!?“”\"'‘’（）()【】\[\]《》<>~…—-]/g, '').toLowerCase();
+    }).join('|') : '';
+    return op ? (s + '#' + op) : s;
   }
   function dedupeList(list) {
     var seen = Object.create(null), out = [];
@@ -570,12 +586,6 @@
         + tagsHtml(S.items.length ? tagsOf(S.items[S.idx].bank.id, S.items[S.idx].q) : [])
         + '</div></section>';
     }
-    html += '<section class="simr-card simr-tip"><h4>说明</h4>'
-      + '<div class="simr-muted small">按题干 + 解析的字面相似度（中文 2-gram TF-IDF）算，再按考点标签重合加权。'
-      + '百分比 = 相对第一名（约 100%）的比例，并做了平方根平滑：'
-      + MIN_PCT + '% 大约相当于原始相似度是最像那道题的 36%。'
-      + '取消勾选「只显示 ≥' + MIN_PCT + '%」能看到全部候选；AI 推荐的那几条不受这个限制。</div>'
-      + '</section>';
     el.side.innerHTML = html;
   }
 
@@ -656,6 +666,14 @@
   function aiRank(opts) {
     var auto = !!(opts && opts.auto);
     ensurePanel();
+    /* m22184：AI 只从「去重之后」的候选里挑；这里再兜底去重一次 */
+    if (S.all && S.all.length) {
+      var dd = dedupeList(S.all);
+      if (dd.length !== S.all.length) {
+        S.all = dd; S.total = dd.length;
+        try { applyFilter(); paintCount(); renderAll(); } catch (e) {}
+      }
+    }
     if (!S.all || !S.all.length) { el.note.textContent = '还没有候选，先看一眼列表'; return; }
     if (!aiReady()) {
       el.note.textContent = '还没配模型：去「设置 → AI 服务」填好模型再来';
@@ -705,7 +723,7 @@
         head.push(cp);
       });
       var rest = S.all.filter(function (_, i) { return !seen[i]; });
-      S.all = head.concat(rest);
+      S.all = dedupeList(head.concat(rest));
       S.idx = 0;
       applyFilter();
       paintCount();
@@ -773,6 +791,7 @@
     m.hidden = false;
     m.classList.add('show');
     document.body.classList.add('simr-open');
+    var simQEl = m.querySelector('#simrQ'); if (simQEl) simQEl.value = '';
     var cbAll = m.querySelector('#simAll');
     if (cbAll) cbAll.checked = true;
     var cbF = m.querySelector('#simFilter');
