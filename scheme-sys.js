@@ -48,15 +48,8 @@
           try { if (typeof toast === 'function') toast('已启用「系统分类」方案：外科已按器官系统并入（16 系统 › 科目 › 主题 › 考点）', 3600, 'ok'); } catch (e4) {}
         }
       }
-      /* 固定：只要在「系统分类」里用过，就别让别的操作把当前方案悄悄换回考点方案 */
-      try {
-        var curId = SCM.current ? String(SCM.current() || '') : '';
-        var sysEnt = (SCM.list() || []).filter(function (x) { return String(x.name || '').indexOf('系统分类') === 0; })[0];
-        if (sysEnt && curId && curId !== String(sysEnt.id)) SCM.switchTo(sysEnt.id);
-      } catch (ePin) {}
       var fx = repair();
       if (fx) { try { if (typeof window.dropTagBankCache === 'function') window.dropTagBankCache(); } catch (e5) {} }
-      try { document.title = 'SYSVER ' + VER + (installed ? ' INSTALLED' : ' OK') + (fx ? (' FIX' + fx) : ''); } catch (e6) {}
     } catch (e) { try { console.warn('scheme-sys:', e); } catch (x) {} }
   }
   /* 立刻跑：scheme.js 在本文件之前已执行，SCM 一定在；这样侧栏第一次绘制就拿到修好的层级 */
