@@ -4,7 +4,7 @@
   'use strict';
   var host = null, bank = null;
   var sel = {}, F = { subj: [], type: [], state: [], knows: [], q: '' };
-  var sortBy = 'def', view = 'list', cellW = 120, ai = true, fmt = 'html', note = 'ink';
+  var sortBy = 'def', view = 'list', cellW = 120, ai = true, fmt = 'html', note = 'none';
   /* 选项处理：none=原样 / shuffle=打乱并重标字母 / mask=打乱且不印字母（打印出来当新题做） */
   var optMode = 'none';
   var press = null, suppressClick = false;
@@ -17,13 +17,19 @@
   function subjOf(q) { try { return qzBasicOf(bank, q, basics()); } catch (e) { return []; } }
   function knowsOf(q) { var b = basics(); return tagsOf(q).filter(function (t) { return b.indexOf(t) < 0; }); }
   function typeOf(q) { try { return qTypeOf(q); } catch (e) { return 'A1'; } }
+  function kindOf(q, tp) {
+    if (tp === 'X') return 'multi';
+    var a = (q && (q.answer != null ? q.answer : (q.ans != null ? q.ans : q.correct))) || '';
+    if (Array.isArray(a)) return a.length > 1 ? 'multi' : 'single';
+    return String(a).replace(/[^A-Za-z]/g, '').length > 1 ? 'multi' : 'single';
+  }
 
   function rowsAll() {
     var qs = (bank && bank.questions) ? bank.questions.slice() : [];
     return qs.map(function (q) {
-      var r = recOf(q), tries = (r && r.tries) || 0, wrong = (r && r.wrong) || 0;
+      var r = recOf(q), tries = (r && r.tries) || 0, wrong = (r && r.wrong) || 0, tp = typeOf(q);
       return {
-        q: q, key: kOf(bank, q), subj: subjOf(q), knows: knowsOf(q), type: typeOf(q),
+        q: q, key: kOf(bank, q), subj: subjOf(q), knows: knowsOf(q), type: tp, kind: kindOf(q, tp),
         tries: tries, wrong: wrong, pct: tries ? Math.round(wrong / tries * 100) : 0,
         done: tries > 0, ts: (r && r.ts) || 0, ink: !!(window.INK && INK.hasInk && INK.hasInk(bank, q))
       };
@@ -49,7 +55,7 @@
 
   function pass(r) {
     if (F.subj.length && !F.subj.some(function (s) { return r.subj.indexOf(s) >= 0; })) return false;
-    if (F.type.length && F.type.indexOf(r.type) < 0) return false;
+    if (F.type.length && F.type.indexOf(r.kind) < 0) return false;
     if (F.state.length) {
       var st = r.done ? (r.wrong > 0 && !(r.q && false) ? 'wrong' : 'done') : 'undone';
       if (st === 'done' && r.wrong > 0) st = 'wrong';
@@ -115,7 +121,7 @@
       '<div class="exp-row"><span class="exp-lab">科目</span><span class="exp-chips" id="expSubj">' +
       chipsHtml('', [{ v: '', label: '全部' }].concat(basics().map(function (s) { return { v: s, label: s }; }))) + '</span></div>' +
       '<div class="exp-row"><span class="exp-lab">题型</span><span class="exp-chips" id="expType">' +
-      chipsHtml('', [{ v: '', label: '全部' }, { v: 'A1', label: 'A1 单选' }, { v: 'A2', label: 'A2 病例' }, { v: 'B1', label: 'B1 配伍' }, { v: 'X', label: 'X 多选' }]) + '</span></div>' +
+      chipsHtml('', [{ v: '', label: '全部' }, { v: 'single', label: '单选' }, { v: 'multi', label: '多选' }]) + '</span></div>' +
       '<div class="exp-row"><span class="exp-lab">状态</span><span class="exp-chips" id="expState">' +
       chipsHtml('', [{ v: '', label: '全部' }, { v: 'undone', label: '未做' }, { v: 'done', label: '已做' }, { v: 'wrong', label: '错的' }]) + '</span></div>' +
       '<div class="exp-row"><span class="exp-lab">知识点</span><span class="exp-know">' +
@@ -136,15 +142,12 @@
       '</div>' +
       '<div class="exp-foot">' +
       '<span class="exp-lab">格式</span><span class="exp-fmt"><button data-v="html" class="on">HTML</button><button data-v="pdf">PDF</button></span>' +
-      '<span class="exp-lab">附注</span><span class="exp-note"><button data-v="none">无</button><button data-v="ink" class="on">题目批注</button><button data-v="board">白板手稿</button><select class="exp-board" hidden></select></span>' +
       '<span class="exp-lab" title="只影响导出稿，不改题库里的题目">选项</span><span class="exp-optmode">' +
         '<button data-v="none" class="on" title="保持原顺序、原字母">原样</button>' +
         '<button data-v="shuffle" title="打乱选项顺序，按新顺序重新标 A/B/C/D">打乱</button>' +
-        '<button data-v="mask" title="打乱顺序，并且不印 A/B/C/D（打印出来自己做，圈选项就行；答案页按选项内容给）">打乱＋盖住字母</button>' +
       '</span>' +
       '<label class="exp-ck"><input type="checkbox" class="exp-ans"> 带答案</label>' +
       '<label class="exp-ck"><input type="checkbox" class="exp-exp" checked> 带解析</label>' +
-      '<button class="btn" id="expSelf" style="margin-left:auto" title="检查批注有没有进导出">自检</button>' +
       '<button class="exp-go btn primary" style="margin-left:auto">导出 0 题</button>' +
       '</div></div>';
     document.body.appendChild(host);
@@ -173,41 +176,7 @@
       Array.prototype.forEach.call(this.children, function (x) { x.classList.remove('on'); });
       b5.classList.add('on'); optMode = b5.dataset.v;
     };
-    host.querySelector('.exp-note').onclick = function (ev) {
-      var b4 = ev.target.closest('button'); if (!b4) return;
-      Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
-      b4.classList.add('on'); note = b4.dataset.v;
-      var sel1 = host.querySelector('.exp-board');
-      sel1.hidden = note !== 'board';
-    };
-    (function () {
-      var sel1 = host.querySelector('.exp-board');
-      var bs = [];
-      try { bs = (window.INK && INK.boards) ? INK.boards() : []; } catch (e) {}
-      sel1.innerHTML = bs.length ? bs.map(function (b, i) {
-        return '<option value="' + b.id + '">' + (b.name || ('手稿 ' + (i + 1))) + '</option>';
-      }).join('') : '<option value="">（还没有白板手稿）</option>';
-    })();
     host.querySelector('.exp-go').onclick = doExport;
-    try {
-      var runSelf = function () {
-        selfTest(function (r) {
-          var m = document.createElement('div'); m.className = 'exp-mask';
-          m.innerHTML = '<div class="exp-box" style="max-width:520px">' +
-            '<div class="exp-head"><b>批注自检</b><button class="exp-x" title="关闭">✕</button></div>' +
-            '<div style="padding:10px 14px"><textarea readonly style="width:100%;height:180px;font:12px/1.6 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--card2);color:var(--ink)"></textarea></div></div>';
-          document.body.appendChild(m);
-          var ta = m.querySelector('textarea');
-          ta.value = JSON.stringify(r, null, 2);
-          ta.onclick = function () { ta.select(); };
-          ta.focus(); ta.select();
-          m.querySelector('.exp-x').onclick = function () { m.remove(); };
-          m.onclick = function (ev) { if (ev.target === m) m.remove(); };
-        });
-      };
-      try { host.querySelector('#expSelf').onclick = runSelf; } catch (e) {}
-      setTimeout(function () { try { runSelf(); } catch (e) {} }, 400);
-    } catch (e) {}
 
     var kq = host.querySelector('.exp-kq'), sug = host.querySelector('.exp-ksug');
     kq.oninput = function () {
