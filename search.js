@@ -29,12 +29,22 @@
 
   function niceName(raw) {
     var s = String(raw || '');
-    for (var i = 0; i < 3; i++) {
-      try { var d = decodeURIComponent(s); if (d === s) break; s = d; } catch (e) { break; }
+    function dec(x) {
+      for (var i = 0; i < 3; i++) {
+        try { var d = decodeURIComponent(x); if (d === x) break; x = d; } catch (e) { break; }
+      }
+      return x;
     }
-    s = s.replace(/^#\/?(tag|bank)?\/?/, '').replace(/^tg[:%]?3?A?/i, '');
-    try { s = decodeURIComponent(s); } catch (e2) {}
-    return s || raw;
+    s = dec(s);
+    s = s.replace(/^#\/?(tag|bank)?\/?/, '');
+    /* 方案树 id：tbc:sys02\u0001内科学 / tbs:sys02 / tgcat:xxx / tgb:xxx / tg:xxx，只留最后的中文名 */
+    s = s.replace(/^(tbc|tbs|tgcat|tgb|tgs|tg|kb)\s*:\s*/i, '');
+    if (s.indexOf('\u0001') >= 0) s = s.split('\u0001').pop() || s;
+    s = s.replace(/^tg[:%]?3?A?/i, '');
+    s = dec(s);
+    if (s.indexOf('\u0001') >= 0) s = s.split('\u0001').pop() || s;
+    s = s.replace(/^sys\d+[:：\s-]*/i, '').replace(/^[:\s]+/, '').trim();
+    return s || '未命名笔记';
   }
 
   function pushNoteItems() {
@@ -135,7 +145,7 @@
   /* ---------- 讲义 PDF 文字（「讲义」模块） ----------
      讲义正文在 pdftext/t*.json 里，由 lec3.js 按科目分块下载（第一次慢，之后进 IndexedDB 缓存）。
      这里按科目一块一块取，每块到了就补进索引并重跑一次：结果边下边出，不是空列表。 */
-  var LEC_SUBJ = ['内科', '外科', '生理', '生化', '病理', '肖190知识点'];
+  var LEC_SUBJ = ['内科', '外科', '生理', '生化', '病理'];
   var LEC_SEEN = {};
   var LEC_STATE = { on: false, done: 0, total: 0, err: '' };
   var LEC_JOBS = {};
@@ -149,7 +159,7 @@
     if (LEC_SEEN[id]) return;
     LEC_SEEN[id] = 1;
     var name = String(r.f || src.split('/').pop() || '').replace(/\.pdf$/i, '');
-    var ss = (subj === '肖190知识点') ? '其他' : (subj || '其他');
+    var ss = subj || '其他';
     ITEMS.push({
       id: id, t: name, s: ss, g: ss,
       x: r.t, src: '讲义', kind: 'lecture', xz: 0,
@@ -176,8 +186,7 @@
   function ensureLec() {
     if (!window.LECTURE || !LECTURE.textSubj) return;
     var subs = (CUR_SUB && CUR_SUB !== '全部') ? [CUR_SUB] : LEC_SUBJ.slice();
-    subs = subs.map(function (x) { return x === '其他' ? '肖190知识点' : x; })
-               .filter(function (x) { return x; });
+    subs = subs.filter(function (x) { return x; });
     if (!subs.length) return;
     if (!LEC_STATE.on) { LEC_STATE.on = true; LEC_STATE.total = subs.length; }
     var ch = Promise.resolve();
@@ -261,7 +270,7 @@
     if (LOADING) return LOADING;
     LOADING = loadKuangs().then(function () {
       loadKbDocs();
-      pushNoteItems();
+      reloadNotes();
       loadQuestions();
       READY = true;
       /* 西综分片在后台到（830KB），到了补进结果，不耽误开窗 */
@@ -309,6 +318,7 @@
     '#gsWrap{position:fixed;inset:0;z-index:20010;display:none;background:rgba(15,23,42,.35);backdrop-filter:blur(3px)}',
     '#gsWrap.on{display:block}',
     '#gsBox{position:absolute;left:50%;top:12vh;transform:translateX(-50%);width:min(720px,92vw);max-height:70vh;background:var(--card,#fff);color:var(--text,#0f172a);border-radius:16px;box-shadow:0 24px 80px rgba(15,23,42,.28);display:flex;flex-direction:column;overflow:hidden;font:14px/1.6 system-ui,"PingFang SC","Microsoft YaHei"}',
+    'body.dark #gsBox,body.dark #gsCard{background:var(--bg2,#0c121d)}',
     '#gsIn{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line,#eef2f7)}',
     '#gsQ{flex:1;border:0;outline:0;font-size:16px;background:transparent;color:inherit}',
     '#gsSub{display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line,#f1f5f9)}',
@@ -332,6 +342,8 @@
     '.gsItem{padding:10px 12px;border-radius:10px;cursor:pointer}', '.gsItem:hover{background:color-mix(in srgb,var(--primary,#2563eb) 10%,transparent)}',
     '.gsItem b{font-weight:600}', '.gsItem i{font-style:normal;color:color-mix(in srgb,var(--text,#0f172a) 55%,transparent);font-size:12px;margin-left:6px}',
     '.gsItem p{margin:4px 0 0;color:color-mix(in srgb,var(--text,#0f172a) 62%,transparent);font-size:12px;line-height:1.5}',
+    '.gsItem .gsDel{float:right;margin-left:8px;color:#ef4444;cursor:pointer;font-size:12px;opacity:.75}',
+    '.gsItem .gsDel:hover{opacity:1}',
     '.gsLoad{margin:10px 2px;padding:8px 10px;border-radius:10px;font-size:12.5px;color:color-mix(in srgb,var(--text,#0f172a) 62%,transparent);background:color-mix(in srgb,var(--primary,#2f6fed) 8%,transparent)}',
     '#gsEmpty{padding:24px;text-align:center;color:#94a3b8}',
     '#gsPeek{position:fixed;inset:0;z-index:20020;display:none;background:rgba(15,23,42,.45)}',
@@ -691,9 +703,15 @@
   function esc2(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
 
+  function reloadNotes() {
+    ITEMS = ITEMS.filter(function (x) { return !(x && x.src === '我的笔记' && (x.kind === 'tag' || x.kind === 'doc')); });
+    pushNoteItems();
+  }
+
   function openNote(item) {
     close();
     if (!window.KbDoc) { alert('编辑器还没加载好，稍等一秒再点'); return; }
+    window.__kbFromNotes = true;
     if (item.kind === 'tag') window.KbDoc.openTag(item.tagId, item.t, item.x);
     else window.KbDoc.open(item.t, item.x);
   }
@@ -832,6 +850,35 @@
 
   var MOD_ORDER = ['题目', '讲义', '西综', '狂背', '我的笔记', '其他'];
 
+  function notePreview(md) {
+    return String(md || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s{0,3}>\s?/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '')
+      .replace(/^\s*\d+[.)]\s+/gm, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[*_`~]/g, '')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function noteSnippetHtml(md) {
+    var s = String(md || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^ {0,3}#{1,6} +/gm, '')
+      .replace(/^ {0,3}> ?/gm, '')
+      .replace(/^ *[-*+] +/gm, '')
+      .replace(/^ *\d+[.)] +/gm, '')
+      .replace(/[*_~`]/g, '')
+      .replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    if (s.length > 56) s = s.slice(0, 56) + '…';
+    return esc2(s);
+  }
+
   function rowEl(it) {
     var d = el('div', 'gsItem');
     var note = it.kind === 'tag' || it.kind === 'doc';
@@ -839,12 +886,19 @@
     var meta;
     if (it.kind === 'q') meta = '题目 · ' + (it.g || '') + ' · 第 ' + it.no + ' 题';
     else if (it.kind === 'lecture') meta = (it.xz ? '西综' : (it.s || '讲义')) + ' · 第 ' + it.pg + ' 页';
+    else if (note) {
+      var ptxt = notePreview(it.x);
+      meta = (CUR_MOD === '我的笔记')
+        ? ((it.kind === 'tag' ? '知识点笔记' : '自由笔记') + ' · ' + (ptxt ? (ptxt.length + ' 字') : '空白'))
+        : (it.src || '我的笔记');
+    }
     else meta = (it.src || '') + (it.page ? ' · ' + it.page : '');
     var body = q0 ? snippet(it, q0, 100) : String(qText(it) || '').replace(/\s+/g, ' ').slice(0, 100);
+    var noteHtml = note ? (noteSnippetHtml(it.x) || '') : '';
     var pct = (SCORES && SCORES[it.id] != null) ? (' <span class="gsim">' + Math.round(Math.max(0, Math.min(1, SCORES[it.id])) * 100) + '%</span>') : '';
     d.innerHTML = '<b>' + esc2(it.t) + '</b>' + pct + '<i>' + esc2(meta) + '</i>'
-      + (note ? '<i style="float:right;color:#ef4444;cursor:pointer;font-size:12px" data-del="1">删除</i>' : '')
-      + '<p>' + esc2(body) + '</p>';
+      + (note ? '<i class="gsDel" data-del="1">删除</i>' : '')
+      + (note ? (noteHtml ? '<p class="gsNoteP">' + noteHtml + '</p>' : '') : '<p>' + esc2(body) + '</p>');
     d.onclick = function (e) {
       if (e.target && e.target.getAttribute && e.target.getAttribute('data-del')) { delNote(it, e); return; }
       if (note) { openNote(it); return; }
@@ -979,5 +1033,17 @@
   function boot() { build(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
-  window.GS = { open: open, close: close };
+  function openNotes() {
+    reloadNotes();
+    CUR_MOD = '我的笔记'; CUR_SUB = '全部';
+    open();
+    if (sub) {
+      Array.prototype.forEach.call(sub.children, function (n) {
+        n.classList.toggle('on', n.getAttribute('data-mod') === '我的笔记');
+      });
+    }
+    buildMode();
+    try { run(); } catch (e) {}
+  }
+  window.GS = { open: open, close: close, openNotes: openNotes };
 })();
