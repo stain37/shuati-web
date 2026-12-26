@@ -119,12 +119,78 @@
     } catch (e) { return 0; }
   }
   var _ENSURE_T = 0;
+  /* m278：考点分类树按「tax.js 三级索引」全量重建（科 › 章 › 考点）。
+     旧做法只按题库里打过的小标签建节点：旧词表的考点（不在 TAX 里的）会一直留在树上、
+     新词表的考点则各缺一部分（生理少 10、外科少 18…）。这里改为只信 TAX：
+     7 科固定、章按 TAX.chapters 顺序（章名=科名的不建章层）、325 个考点全部进树。
+     每个方案记一个 stamp（TAX.version/count）；权威表没换就不重建。 */
+  function rebuildTaxTree(sid, force) {
+    try {
+      var T = taxy();
+      if (!T || !T.subs || !T.subs.length || !T.list || !T.list.length) return 0;
+      var id = sid || CUR;
+      var e = (DB.list || []).filter(function (x) { return x && x.id === id; })[0];
+      if (!e || e.tax !== true) return 0;
+      if (!DB.data[id]) DB.data[id] = { cats: [] };
+      var d = DB.data[id];
+      var stamp = 'm278:' + String(T.version || '') + ':' + String(T.count || 0) + ':' + String(T.chapters_count || 0);
+      if (!force && d.taxTree === stamp) return 0;
+      var subs = T.subs.slice ? T.subs.slice() : [];
+      var cats = [], have = {};
+      var map = MAP[id] || (MAP[id] = {});
+      function push(o) { if (!o || !o.id || have[o.id]) return; have[o.id] = 1; cats.push(o); }
+      subs.forEach(function (s, i) {
+        push({ id: tbSubId(s), title: s, parent: null, order: 900 + i, bigDir: 1 });
+      });
+      subs.forEach(function (s, i) {
+        var chs0 = (T.chapters ? T.chapters(s) : []) || [];
+        chs0.forEach(function (ch, j) {
+          if (!ch || ch === s) return;
+          push({ id: tbChapId(s, ch), title: ch, parent: tbSubId(s), order: 900 + i * 100 + j, bigDir: 1 });
+        });
+      });
+      var ord = 2000;
+      Object.keys(map).forEach(function (k) { if (String(k).indexOf('tg:') === 0) delete map[k]; });
+      T.list.forEach(function (x) {
+        if (!x || !x.n) return;
+        var sub = x.s || (T.subOf ? T.subOf(x.n) : '') || '';
+        if (!sub) return;
+        var ch = x.c || (T.chOf ? T.chOf(x.n) : '') || '';
+        var sid2 = tbSubId(sub);
+        if (!have[sid2]) push({ id: sid2, title: sub, parent: null, order: 900, bigDir: 1 });
+        var pid = sid2;
+        if (ch && ch !== sub) {
+          var cid2 = tbChapId(sub, ch);
+          if (!have[cid2]) {
+            var chs3 = (T.chapters ? T.chapters(sub) : []) || [];
+            var j3 = chs3.indexOf(ch);
+            var i3 = subs.indexOf(sub);
+            push({ id: cid2, title: ch, parent: sid2, order: 900 + (i3 < 0 ? 0 : i3) * 100 + (j3 < 0 ? 0 : j3), bigDir: 1 });
+          }
+          if (have[cid2]) pid = cid2;
+        }
+        var tg = tgCatId(x.n);
+        push({ id: tg, title: x.n, parent: pid, order: ord++ });
+        map[tgBankId(x.n)] = tg;
+      });
+      d.cats = cats;
+      d.taxTree = stamp;
+      try { TG_IDX = { sig: '', byTag: null, list: null, banks: null }; } catch (e2) {}
+      try { save(); } catch (e3) {}
+      return cats.length;
+    } catch (e4) { return 0; }
+  }
+  function ensureTaxChapters() { return rebuildTaxTree(CUR, false); }
   function ensure() {
     if (!LOADED) load();
     var _now = Date.now();
-    if (_now - _ENSURE_T < 1200) return;
-    _ENSURE_T = _now;
-    try { ensureBuiltinCats(); } catch (e) {} try { healParents(); } catch (e) {}
+    if (_now - _ENSURE_T >= 1200) {
+      _ENSURE_T = _now;
+      try { ensureBuiltinCats(); } catch (e) {} try { healParents(); } catch (e) {}
+    }
+    /* m278: 每次 ensure 都检查（stamp 相同立刻返回）。scheme.js 早于 tax.js 加载，
+       启动时第一次 ensure 还没有 TAX，不能因为 1.2s 节流让侧栏/首页先画旧树。 */
+    try { ensureTaxChapters(); } catch (e) {}
   }
   /* 方案被 importData / 切方案 / 云同步改过之后，下一次 ensure 必须立刻重算 */
   function ensureReset() { _ENSURE_T = 0; }
@@ -163,6 +229,19 @@
         changed = true;
         return false;
       });
+      /* 方案只留两种：系统分类 + 考点分类（tax） */
+      var seenSys = false;
+      DB.list = DB.list.filter(function (s) {
+        if (!s || !s.id) return false;
+        if (s.id === DEF) return true;
+        if (s.tax === true) return true;
+        if (String(s.name || '').indexOf('系统分类') === 0) {
+          if (!seenSys) { seenSys = true; return true; }
+        }
+        delete DB.data[s.id]; delete MAP[s.id];
+        changed = true;
+        return false;
+      });
       var canon = null;
       DB.list.forEach(function (s) { if (s && s.id !== DEF && s.tax === true && !canon) canon = s; });
       /* 一个 tax 方案都没有（比如刚清过数据）就自动建一个，侧边栏默认就是三级索引 */
@@ -185,8 +264,7 @@
         }
       }
       if (canon) {
-        if (CUR !== canon.id) CUR = canon.id;
-        if (prefGet() !== canon.id) prefSet(canon.id);   /* 每次打开都默认这套 */
+        if (!DB.data[CUR]) CUR = canon.id;
       } else if (CUR !== DEF && !DB.data[CUR]) {
         CUR = DEF;
       }
@@ -670,6 +748,7 @@
     var T = taxy();
     var s = (T && T.subOf(t)) || '';
     if (!s) { try { if (typeof window.subOf === 'function') s = window.subOf(t) || ''; } catch (e) {} }
+    if (!s) { try { if (window.TAGS && typeof TAGS.subOf === 'function') s = TAGS.subOf(t) || ''; } catch (e) {} }
     return s;
   }
   function taxChOf(t) { var T = taxy(); return (T && T.chOf(t)) || ''; }
@@ -1055,7 +1134,18 @@
     if (String(tag).charAt(0) === '#') {
       var nid = String(tag).slice(1);
       var cn = null;
-      try { cn = cats().filter(function (c) { return c && c.id === nid; })[0]; } catch (eC) {}
+      try {
+        var _cs = cats(), _nd = nid;
+        try { _nd = decodeURIComponent(nid); } catch (e0) {}
+        for (var ci = 0; ci < _cs.length; ci++) {
+          var cc = _cs[ci];
+          if (!cc || !cc.id) continue;
+          var _cd = String(cc.id);
+          if (_cd === nid) { cn = cc; break; }
+          try { if (decodeURIComponent(_cd) === _nd) { cn = cc; break; } } catch (e1) {}
+          try { if (decodeURIComponent(_cd) === nid) { cn = cc; break; } } catch (e2) {}
+        }
+      } catch (eC) {}
       var ab = {
         id: tgBankId(tag), title: (cn && cn.title) || nid, name: (cn && cn.title) || nid,
         virtualTag: tag, questions: [], source: 'tagagg', createdAt: 0, cat: null
@@ -1172,7 +1262,7 @@
           id: 'tgq:' + encodeURIComponent(r.tag) + '|' + r.it.b.id + '#' + q.id,
           title: title, name: title, virtualTag: r.tag,
           virtualQ: { bankId: r.it.b.id, qid: q.id }, source: 'tagq',
-          cat: catId, bankName: String(r.it.b.title || r.it.b.name || ''),
+          cat: catId, at: +((r.it.b && r.it.b.createdAt) || 0), bankName: String(r.it.b.title || r.it.b.name || ''),
           questions: [one], createdAt: 0
         };
       });
@@ -1197,7 +1287,7 @@
         id: 'tgq:' + encodeURIComponent(tag) + '|' + it.b.id + '#' + q.id,
         title: title, name: title, virtualTag: tag,
         virtualQ: { bankId: it.b.id, qid: q.id }, source: 'tagq',
-        cat: catId, bankName: String(it.b.title || it.b.name || ''),
+        cat: catId, at: +((it.b && it.b.createdAt) || 0), bankName: String(it.b.title || it.b.name || ''),
         questions: [one], createdAt: 0
       };
     });
@@ -1282,6 +1372,7 @@
     var big = !!sch.big;
     var TAX = taxy();
     var tax = !!sch.tax && !!TAX;      /* 三级索引：科目 › 讲义一级章 › 考点（优先于大标签分层） */
+    if (tax) { rebuildTaxTree(id, true); return 0; }   /* m278：考点方案整棵树按 TAX 全量重建（科 › 章 › 考点） */
     var ix = tagIndex();
     if (!MAP[id] || typeof MAP[id] !== 'object') MAP[id] = {};
     var added = 0, have = {};
@@ -1297,12 +1388,13 @@
         if (!have[cid]) { cats.push({ id: cid, title: g, parent: null, order: i + 1, bigDir: 1 }); have[cid] = 1; added++; }
       });
     }
-    /* 三级索引这一层：科目 › 章。只给真有考点的科目/章建文件夹，空的（比如生理·绪论）不建 */
+    /* 三级索引这一层：科目 › 讲义一级章 › 考点（章层于 m274 恢复） */
     var subCat = {}, chapCat = {};
     if (tax) {
       var needSub = {}, needCh = {};
       ix.list.forEach(function (t) {
-        var s0 = taxSubOf(t), c0 = taxChOf(t);
+        var s0 = taxSubOf(t);
+        var c0 = taxChOf(t);
         if (s0) needSub[s0] = 1;
         if (s0 && c0) needCh[s0 + '\u0001' + c0] = 1;
       });
@@ -1313,7 +1405,6 @@
         if (!have[sid2]) { cats.push({ id: sid2, title: s0, parent: null, order: 900 + i0, bigDir: 1 }); have[sid2] = 1; added++; }
         TAX.chapters(s0).forEach(function (ch0, j0) {
           if (!needCh[s0 + '\u0001' + ch0]) return;
-          /* 章名与科目同名（比如「人文」只有一章也叫人文）：不建多余的一层，考点直接挂科目下 */
           if (ch0 === s0) return;
           var cid2 = tbChapId(s0, ch0);
           chapCat[s0 + '\u0001' + ch0] = cid2;
@@ -1326,7 +1417,8 @@
       var cid = tgCatId(t);
       var parent = null;
       if (tax) {
-        var s1 = taxSubOf(t), c1 = taxChOf(t);
+        var s1 = taxSubOf(t);
+        var c1 = taxChOf(t);
         parent = (s1 && c1 && chapCat[s1 + '\u0001' + c1]) || (s1 && subCat[s1]) || null;
       } else if (big) {
         var g = bigTitleOf(t);
@@ -1334,7 +1426,7 @@
       }
       var c = cats.filter(function (x) { return x && x.id === cid; })[0];
       if (!c) { cats.push({ id: cid, title: t, parent: parent, order: i + 1 }); added++; }
-      else if (!c.parent && parent) { c.parent = parent; added++; }
+      else if (c.parent !== parent) { c.parent = parent; added++; }
       MAP[id][tgBankId(t)] = cid;
     });
     /* 大标签层只留「真的有子文件夹」的父级：没人挂进去的（投票没选它）就别建空壳 */
@@ -1402,9 +1494,18 @@
   function resetToTags(name, tax) {
     ensure();
     var keepDef = DB.data[DEF] || { cats: [] };
-    DB.list = [{ id: DEF, name: '默认方案' }];
+    var keepSys = [], keepSysData = {}, keepSysMap = {};
+    DB.list.forEach(function (s) {
+      if (!s || s.id === DEF) return;
+      if (String(s.name || '').indexOf('系统分类') !== 0) return;
+      keepSys.push(s);
+      keepSysData[s.id] = DB.data[s.id] || { cats: [] };
+      keepSysMap[s.id] = MAP[s.id] || {};
+    });
+    DB.list = [{ id: DEF, name: '默认方案' }].concat(keepSys);
     DB.data = {}; DB.data[DEF] = keepDef;
     MAP = {}; MAP[DEF] = MAP[DEF] || {};
+    keepSys.forEach(function (s) { DB.data[s.id] = keepSysData[s.id]; MAP[s.id] = keepSysMap[s.id]; });
     CUR = DEF; prefSet('');
     LOADED = true;
     save();
