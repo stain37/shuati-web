@@ -388,25 +388,9 @@
 
   /* 顶栏加一个磁盘按钮的入口：不依赖首页（做题页也能一键保存题库） */
   function topButton() {
-    var row = document.querySelector('.top .row');
-    if (!row || document.getElementById('btnBankFile')) return;
-    var b = document.createElement('button');
-    b.className = 'btn tg';
-    b.id = 'btnBankFile';
-    b.title = '本机题库文件：把自建题库保存到本机文件 / 从文件读回来';
-    b.textContent = '文件';
-    b.onclick = function () {
-      if (typeof go === 'function') go('#/');
-      setTimeout(function () {
-        var host = document.getElementById('bfBoot');
-        if (!host) return;
-        host.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        var bd = host.querySelector('#bfBody');
-        if (bd) bd.style.display = '';
-        if (typeof toast === 'function') toast('在这里保存 / 打开本机题库文件', 2600);
-      }, 120);
-    };
-    row.insertBefore(b, document.getElementById('btnTheme') || null);
+    /* m23601：顶栏「文件」按钮去掉（本机题库文件入口在首页底部 / 导入页仍可用） */
+    var old = document.getElementById('btnBankFile');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
   }
 
   /* ---------- 拖文件进网页 ---------- */

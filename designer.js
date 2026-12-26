@@ -265,7 +265,7 @@
     var wrap = document.createElement('div');
     wrap.innerHTML =
       '<div class="dz" id="dzPanel">' +
-      '<div class="dz-head"><b>🎨 主题设计器</b><span class="dz-sub">点开一块，拖就生效；改动自动存本机</span>' +
+      '<div class="dz-head"><b>🎨 主题设计器</b>' +
       '<button class="dz-x" data-dz="close">×</button></div>' +
       '<div class="dz-tabs"><button data-dz-tab="home" class="on">主页</button>' +
       '<button data-dz-tab="quiz">答题页</button><button data-dz-tab="all">全局</button></div>' +
@@ -289,10 +289,14 @@
     document.addEventListener('click', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
-      if (t.closest('#dzFab')) { panel.classList.toggle('on'); if (panel.classList.contains('on')) renderBody(); return; }
+      if (t.closest('#dzFab')) { panel.classList.toggle('on'); var _on1 = panel.classList.contains('on'); document.body.classList.toggle('dz-open', _on1); dzShift(_on1); if (_on1) renderBody(); return; }
       if (t.closest('#dzOpen,#dzQuick')) {
         ev.preventDefault();
-        panel.classList.add('on'); renderBody();
+        try { if (typeof closeAll === 'function') closeAll(); } catch (e0) {}
+        panel.classList.add('on');
+        document.body.classList.add('dz-open');
+        dzShift(true);
+        renderBody();
         return;
       }
       var tabBtn = t.closest('[data-dz-tab]');
@@ -314,7 +318,7 @@
       var act = t.closest('[data-dz]');
       if (act) {
         var a = act.getAttribute('data-dz');
-        if (a === 'close') panel.classList.remove('on');
+        if (a === 'close') { panel.classList.remove('on'); document.body.classList.remove('dz-open'); dzShift(false); }
         else if (a === 'reset') { if (confirm('把所有模块的调控都清掉，回到皮肤原样？')) { st = { v: 1, mods: {} }; save(); apply(); renderBody(); } }
         else if (a === 'export') exportPack();
         else if (a === 'exportCss') exportCss();
@@ -386,8 +390,12 @@
     try { if (window.toast) toast('已导出 design.css（可以直接贴进主题包的 css 字段）', 2400, 'ok'); } catch (e) {}
   }
 
-  function open() { buildPanel(); var p = document.getElementById('dzPanel'); if (p) { p.classList.add('on'); renderBody(); } }
-  function close() { var p = document.getElementById('dzPanel'); if (p) p.classList.remove('on'); }
+  function dzShift(on) {
+    if (window.innerWidth < 940) return;
+    try { ['bnav','nav'].forEach(function(id){ var el = document.getElementById(id); if (!el) return; if (on) el.style.setProperty('right', '392px', 'important'); else el.style.removeProperty('right'); }); } catch (e) {}
+  }
+  function open() { buildPanel(); var p = document.getElementById('dzPanel'); if (p) { p.classList.add('on'); document.body.classList.add('dz-open'); dzShift(true); renderBody(); } }
+  function close() { var p = document.getElementById('dzPanel'); if (p) p.classList.remove('on'); document.body.classList.remove('dz-open'); dzShift(false); }
 
   function boot() {
     buildPanel();
