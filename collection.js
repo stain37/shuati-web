@@ -1165,7 +1165,7 @@ function richBox(fk, text, custom, label) {
   const srcText = (n && typeof n.text === 'string') ? n.text : text;
   const body = (typeof mdToHtml === 'function') ? mdToHtml(srcText) : esc(srcText || '');
   return `<div class="exp-wrap${EXPFOLD[fk] ? ' collapsed' : ''}" data-note-for="${esc(fk)}">
-      <div class="exp lb-row"><span class="lb">${esc(label || '解析')}${custom ? '（自定义）' : ''}：</span><span class="exp-state small muted" aria-live="polite"></span><button class="btn tiny exp-fold" data-fold="${esc(fk)}" title="把解析收起来，只留标题行；再点一次展开">${EXPFOLD[fk] ? '▸ 展开' : '▾ 收起'}</button><button class="btn tiny blk-toggle" data-blk="${esc(fk)}" title="块排序：打开后把鼠标放到某一块左边的小把手上拖动，段落 / 表格 / 图片整块换位置（第 19 条第一轮）">⠿ 块排序</button></div>
+      <div class="exp lb-row"><span class="lb">${esc(label || '解析')}：</span><span class="exp-state small muted" aria-live="polite"></span><button class="btn tiny exp-fold" data-fold="${esc(fk)}" title="把解析收起来，只留标题行；再点一次展开">${EXPFOLD[fk] ? '▸ 展开' : '▾ 收起'}</button></div>
       <div class="exp rich-edit" contenteditable="true" spellcheck="false" data-note-for="${esc(fk)}" title="点进来就能改：选中文字会弹出小工具栏，Ctrl+V 可以直接粘截图；改完点一下别处自动保存">${body}</div>
       <div class="aisrc-saved" data-aisrc="${esc(fk)}"></div>
     </div>`;
@@ -1554,7 +1554,7 @@ function richBind(el, fk) {
     before = el.innerHTML;
     const w = el.closest('.exp-wrap');
     const lb = w && w.querySelector('.lb');
-    if (lb && lb.textContent.indexOf('自定义') < 0) lb.textContent = '解析（自定义）：';
+    if (lb && lb.textContent.indexOf('自定义') < 0) lb.textContent = '解析：';
     richState(el, '已保存');
   };
   RICH = { el: el, fk: fk, save: save };
@@ -2275,7 +2275,14 @@ const SORTS = {
   id: { label: '题号', def: 1, cmp: (a, b) => String(a.bank.title).localeCompare(String(b.bank.title)) || String(a.q.id).localeCompare(String(b.q.id), 'zh', { numeric: true }) }
 };
 const ARROW = d => (d > 0 ? '↑' : '↓');
-const mkState = () => ({ bank: 'all', sort: 'wrong', dir: -1, minWrong: 0, onlyOpen: false, onlyDue: false, leech: false, withExp: true, withImg: true, withSel: true, withStat: true, open: new Set(), sel: new Set(), shown: [], scope: 'all', kw: '', tag: '', base: '', tf: '' });
+const mkState = () => ({ bank: 'all', sort: 'wrong', dir: -1, minWrong: 0, onlyOpen: false, onlyDue: false, leech: false, withExp: true, withImg: true, withSel: true, withStat: true, fmt: 'md', page: 1, open: new Set(), sel: new Set(), shown: [], scope: 'all', kw: '', tag: '', base: [], tf: '' });
+/* 题型只分两档：单选（非 X）和多选（X）；历史上的 A1/A2/B1 值都按单选算 */
+function qsimIsMulti(it) { return ((typeof qTypeOf === 'function') ? qTypeOf(it.q) : 'A1') === 'X'; }
+function qsimTypeHit(it, tf) { if (!tf) return true; return qsimIsMulti(it) === (tf === 'X'); }
+function qsimTypeLabel(tf) { return tf === 'X' ? '多选' : '单选'; }
+/* 题库 / 基本 筛选支持多选：统一成数组（'all' / '' → []，表示全选） */
+function qsimBankSel(v) { if (!v || v === 'all') return []; return Array.isArray(v) ? v.filter(Boolean).map(String) : [String(v)]; }
+function qsimBaseSel(v) { if (!v) return []; return Array.isArray(v) ? v.filter(Boolean).map(String) : [String(v)]; }
 const LP = { wrong: mkState(), fav: mkState(), search: mkState() };
 /* web315：错题本的筛选/排序记在本机（qbank.wrong.filters.v1），刷新、切页回来还在。
    只记「筛什么」，不记「找词」和「只看某个题库」——那两条更像临时动作，记住了反而迷糊。 */
@@ -2298,7 +2305,7 @@ function wfpSave(st) {
 /* 全是默认值（错次 ↓、不筛选）时不显示「重置」按钮和提示 */
 function wfpIsDefault(st) {
   return st.sort === 'wrong' && +st.dir === -1 && !(+st.minWrong) &&
-    !st.onlyOpen && !st.onlyDue && !st.leech && !st.tf && !st.base && !st.tag;
+    !st.onlyOpen && !st.onlyDue && !st.leech && !st.tf && !qsimBaseSel(st.base).length && !st.tag;
 }
 (function wfpRestore() {
   try {
@@ -2309,8 +2316,9 @@ function wfpIsDefault(st) {
     if (+o.dir === 1 || +o.dir === -1) w.dir = +o.dir;
     if (typeof o.minWrong === 'number') w.minWrong = Math.max(0, o.minWrong | 0);
     w.onlyOpen = !!o.onlyOpen; w.onlyDue = !!o.onlyDue; w.leech = !!o.leech;
-    if (['A1', 'A2', 'B1', 'X'].indexOf(o.tf) >= 0) w.tf = o.tf;
-    if (typeof o.base === 'string') w.base = o.base;
+    if (['A1', 'A2', 'B1', 'X', 'A'].indexOf(o.tf) >= 0) w.tf = (o.tf === 'X') ? 'X' : 'A';
+    if (Array.isArray(o.base)) w.base = o.base.filter(function (x) { return typeof x === 'string'; });
+    else if (typeof o.base === 'string') w.base = o.base;
     if (typeof o.tag === 'string') w.tag = o.tag;
     WFP_LAST = JSON.stringify(wfpPicked(w));
   } catch (e) {}
@@ -2531,10 +2539,10 @@ function qsimApply(items, active) {
 function qsimFoldNoteHtml(hidden) {
   if (!hidden) return '';
   if (QAI.simAll) {
-    return '<div class="qsim-fold">相似题都显示出来了（其中 <b>' + hidden + '</b> 道和排前的题几乎一样）'
+    return '<div class="qsim-fold">相似题已全部显示'
       + '<button type="button" class="btn tiny" data-qsim="1">隐藏相似题</button></div>';
   }
-  return '<div class="qsim-fold">已隐藏 <b>' + hidden + '</b> 道相似题（题干 + 选项几乎一样，只留排最前的那道）'
+  return '<div class="qsim-fold">已隐藏 <b>' + hidden + '</b> 道相似题'
     + '<button type="button" class="btn tiny" data-qsim="1">显示全部</button></div>';
 }
 function qsimBindFold(host) {
@@ -2556,7 +2564,6 @@ function qaiScopeHtml() {
     + QAI_SCOPES.map(function (x) {
         return '<button type="button" class="chip' + (QAI.scope === x[0] ? ' on' : '') + '" data-qscope="' + x[0] + '">' + x[1] + '</button>';
       }).join('')
-    + '<span class="small muted">只在这些地方找关键词；「全部」＝题干 + 选项 + 解析 + 题库名 + 标签</span>'
     + '</div>';
 }
 function qaiPaintScope() {
@@ -2624,7 +2631,7 @@ function qaiExpand(q) {
 }
 function qaiBtnHtml(id) {
   return '<button type="button" class="btn qai-btn' + (QAI.on ? ' primary on' : '') + '" id="' + id + '" aria-pressed="' + (QAI.on ? 'true' : 'false') + '" title="'
-    + (QAI.on ? '相似度搜索已开 · 按字面相似度排，点一下关' : '相似度搜索：打开后按字面相似度匹配，不扩展词、不调用 AI') + '">'
+    + (QAI.on ? '相似度模式已开 · 点搜索后按字面相似度匹配，点一下关' : '相似度模式：打开后再点搜索，按字面相似度匹配，不扩展词、不调用 AI') + '">'
     + '<span aria-hidden="true">✨</span> 相似度</button>';
 }
 function qaiPaintBtn() {
@@ -2632,7 +2639,7 @@ function qaiPaintBtn() {
     b.classList.toggle('primary', QAI.on);
     b.classList.toggle('on', QAI.on);
     b.setAttribute('aria-pressed', QAI.on ? 'true' : 'false');
-    b.title = QAI.on ? '相似度搜索已开 · 按字面相似度排，点一下关' : '相似度搜索：打开后按字面相似度匹配，不扩展词、不调用 AI';
+    b.title = QAI.on ? '相似度模式已开 · 点搜索后按字面相似度匹配，点一下关' : '相似度模式：打开后再点搜索，按字面相似度匹配，不扩展词、不调用 AI';
   });
 }
 function qaiSetOn(on) {
@@ -2658,51 +2665,11 @@ function qaiToggleList() {
 }
 function qaiToggleSearch() {
   qaiSetOn(!QAI.on);
-  paintSearch();
   var el = $('sq');
   try { if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } catch (e) {}
-  if (QAI.on) toast('相似度搜索已开：按字面相似度匹配，不扩展词、不调用 AI', 2400);
-  else toast('相似度搜索已关', 1400);
+  if (QAI.on) toast('相似度模式已开：点「🔍 搜索」或回车后再按相似度匹配', 2400);
+  else toast('相似度模式已关：按关键词搜索', 1400);
 }
-
-  /* ── #248：重点题（点 ↑ 加权，按权重自动重排）── */
-  var VOTE_KEY = 'qbank.wrong.vote.v1';
-  function voteMap() { try { return JSON.parse(localStorage.getItem(VOTE_KEY) || '{}') || {}; } catch (e0) { return {}; } }
-  function voteSet(k, on) {
-    var m = voteMap();
-    if (on) m[k] = 1; else delete m[k];
-    try { localStorage.setItem(VOTE_KEY, JSON.stringify(m)); } catch (e1) {}
-  }
-  function focusRow(r, i, vm) {
-    var on = !!vm[r.k], n = r.w + (on ? 1 : 0);
-    var badge = r.due ? ['今天到期', 'var(--warn)'] : (r.w ? ['错 ' + r.w + ' 次', 'var(--sub)'] : ['没做过', 'var(--sub)']);
-    return '<div class="fb-it' + (on ? ' on' : '') + '" data-fk="' + esc(r.k) + '">'
-      + '<button type="button" class="fb-up' + (on ? ' on' : '') + '" data-vote="' + esc(r.k) + '" aria-pressed="' + on + '" title="加权 / 取消">'
-      + '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8l4-4.5L10 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-      + '<span class="fb-n"><span>' + n + '</span></span></button>'
-      + '<div class="fb-tx"><b>' + esc(r.t) + '</b><span class="fb-bd" style="--c:' + badge[1] + '">' + badge[0] + '</span></div>'
-      + '<span class="fb-rk">#' + (i + 1) + '</span></div>';
-  }
-  function focusBoardHtml(list) {
-    var vm = voteMap();
-    var rows = list.map(function (it) {
-      var a = (typeof ANS !== 'undefined' && ANS[it.k]) || {};
-      var q = it.q || {};
-      return { k: it.k, t: String(q.stem || q.title || q.name || '未命名').slice(0, 60), w: +(a.wrong || 0), due: isDue(it.k) };
-    }).sort(function (x, y) {
-      var ox = !!vm[x.k], oy = !!vm[y.k];
-      if (ox !== oy) return ox ? -1 : 1;
-      if (y.w !== x.w) return y.w - x.w;
-      return (x.due === y.due) ? 0 : (x.due ? -1 : 1);
-    }).slice(0, 8);
-    if (!rows.length) return '';
-    var _open = false;
-    try { _open = localStorage.getItem('qbank.wrong.focusfold.v1') === '1'; } catch (e0) {}
-    return '<div class="card focusb' + (_open ? ' is-open' : '') + '" id="focusB">'
-      + '<div class="fb-hd"><button class="fb-fold" data-fbfold type="button" aria-expanded="' + _open + '" aria-label="展开或收起重点题"></button>'
-      + '<b>重点题</b><span class="small muted">' + rows.length + '</span></div>'
-      + '<div class="fb-ls" id="fbLs"' + (_open ? '' : ' hidden') + '>' + rows.map(function (r, i) { return focusRow(r, i, vm); }).join('') + '</div></div>';
-  }
 
 function renderWrong() { renderList('wrong'); }
 function renderFav() { renderList('fav'); }
@@ -2710,10 +2677,27 @@ function renderFav() { renderList('fav'); }
 /* ===== 列表右侧「目录」（像网页的 On this page）：题号+题干目录 + 竖线 + 可视范围滑块 ===== */
 var _TOC = { host: null, cards: [], items: [], mk: null, active: -1, lock: 0 };
 function listTocClear() {
+  if (_TOC && _TOC.host && _TOC.host.classList) _TOC.host.classList.remove('has-toc');
+  if (document.body) { document.body.classList.remove('list-toc-on'); document.body.classList.remove('list-toc-fold'); }
   var old = document.getElementById('listToc');
   if (old) old.remove();
+  var oldB = document.getElementById('ltReopen');
+  if (oldB) oldB.remove();
   _TOC = { host: null, cards: [], items: [], mk: null, active: -1, lock: 0 };
 }
+/* 目录可折叠：左侧小箭头收起，右侧小把手展开；状态记住 */
+var TOC_FOLD_KEY = 'qbank.tocfold.v1';
+function listTocFoldOn() {
+  var v = '';
+  try { v = localStorage.getItem(TOC_FOLD_KEY) || ''; } catch (e) {}
+  return v === '1';
+}
+function listTocSetFold(on) {
+  try { localStorage.setItem(TOC_FOLD_KEY, on ? '1' : '0'); } catch (e) {}
+  if (document.body) document.body.classList.toggle('list-toc-fold', !!on && document.body.classList.contains('list-toc-on'));
+  if (!on) { try { listTocFollow(); } catch (e) {} }
+}
+
 function listTocSetOn(i) {
   _TOC.active = i;
   for (var j = 0; j < _TOC.items.length; j++) {
@@ -2764,7 +2748,7 @@ function listTocInit(host) {
   listTocClear();
   if (!host) return;
   var cards = Array.prototype.slice.call(host.querySelectorAll('.card.wi'));
-  if (cards.length < 3) return;
+  if (!cards.length) return;
 
   var toc = document.createElement('aside');
   toc.id = 'listToc';
@@ -2801,7 +2785,19 @@ function listTocInit(host) {
     };
     body.appendChild(b);
   });
+  var fbtn = document.createElement('button');
+  fbtn.type = 'button'; fbtn.className = 'lt-fold'; fbtn.id = 'ltFold';
+  fbtn.title = '收起目录'; fbtn.setAttribute('aria-label', '收起目录'); fbtn.textContent = '‹';
+  fbtn.onclick = function (e2) { if (e2) e2.stopPropagation(); listTocSetFold(true); };
+  toc.appendChild(fbtn);
   document.body.appendChild(toc);
+  var rbtn = document.createElement('button');
+  rbtn.type = 'button'; rbtn.className = 'lt-reopen'; rbtn.id = 'ltReopen';
+  rbtn.title = '展开目录'; rbtn.setAttribute('aria-label', '展开目录'); rbtn.textContent = '‹';
+  rbtn.onclick = function () { listTocSetFold(false); };
+  document.body.appendChild(rbtn);
+  document.body.classList.add('list-toc-on');
+  document.body.classList.toggle('list-toc-fold', listTocFoldOn());
   _TOC.host = host; _TOC.cards = cards;
   _TOC.items = Array.prototype.slice.call(body.querySelectorAll('.lt-i'));
   _TOC.mk = body.querySelector('.lt-mk');
@@ -2847,12 +2843,14 @@ function renderList(mode) {
   if (isWrong) baseShown = baseShown.filter(it => (it.rec.wrong || 0) >= (st.minWrong || 0));
   if (st.onlyOpen) baseShown = baseShown.filter(it => !(it.rec.ok === true && !it.rec.redo));
   if (isWrong && st.onlyDue) baseShown = baseShown.filter(it => isDue(it.k));
-  if (st.bank !== 'all') baseShown = baseShown.filter(it => it.bank.id === st.bank);
+  const bankSelL = qsimBankSel(st.bank);
+  if (bankSelL.length) baseShown = baseShown.filter(it => bankSelL.indexOf(it.bank.id) >= 0);
   /* 候补池 G：按考点标签筛 + 列表里直接找词（都只作用于当前这个列表） */
-  if (st.base) baseShown = baseShown.filter(it => tagListOf(it.k).indexOf(st.base) >= 0);
+  const baseSelL = qsimBaseSel(st.base);
+  if (baseSelL.length) baseShown = baseShown.filter(it => { const tg = tagListOf(it.k); return baseSelL.some(t => tg.indexOf(t) >= 0); });
   if (st.tag) baseShown = baseShown.filter(it => tagListOf(it.k).indexOf(st.tag) >= 0);
   /* ⑥ 题型筛选（A1/A2/B1/X） */
-  if (st.tf) baseShown = baseShown.filter(it => ((typeof qTypeOf === 'function') ? qTypeOf(it.q) : 'A1') === st.tf);
+  if (st.tf) baseShown = baseShown.filter(it => qsimTypeHit(it, st.tf));
   const kwTerms = splitKw(st.kw);
   let localShown = baseShown;
   if (kwTerms.length) localShown = localShown.filter(it => {
@@ -2897,7 +2895,7 @@ function renderList(mode) {
   /* ⑧ 题库筛选：换成可搜索 + 相似度匹配的选择器（题目多的站点 chip 装不下） */
   const bankChips = `<div class="tools" style="margin-top:2px"><span class="tl">题库</span>`
     + ((typeof bankPickerHtml === 'function')
-      ? bankPickerHtml('listBank', st.bank || 'all', { all: true, allLabel: '全部题库 ' + items.length })
+      ? bankPickerHtml('listBank', bankSelL.length ? bankSelL : 'all', { all: true, allLabel: '全部题库 ' + items.length, multi: true })
       : `<select id="listBank" class="inp tiny"><option value="all">全部题库 ${items.length}</option></select>`)
     + `<span class="small muted">共 ${Object.keys(banksWith).length} 个题库有${isWrong ? '错题' : '收藏'}</span></div>`;
 
@@ -2908,8 +2906,8 @@ function renderList(mode) {
   const basicChips = `<div class="basic-seg tag-basic-filter">
         <span class="basic-seg-label">基本</span>
         <div class="basic-seg-opts">
-          <button type="button" class="basic-opt${st.base ? '' : ' on'}" data-basic="">全部<i>${items.length}</i></button>
-          ${basics.map(t => `<button type="button" class="basic-opt${st.base === t ? ' on' : ''}" data-basic="${esc(t)}">${esc(t)}<i>${tagCount[t] || 0}</i></button>`).join('')}
+          <button type="button" class="basic-opt${baseSelL.length ? '' : ' on'}" data-basic="">全部<i>${items.length}</i></button>
+          ${basics.map(t => `<button type="button" class="basic-opt${baseSelL.indexOf(t) >= 0 ? ' on' : ''}" data-basic="${esc(t)}">${esc(t)}<i>${tagCount[t] || 0}</i></button>`).join('')}
         </div>
       </div>`;
   const tagChips = tagNames.length ? `
@@ -2918,12 +2916,12 @@ function renderList(mode) {
         ${tagNames.map(t => `<button class="chip${st.tag === t ? ' on' : ''}" data-t="${esc(t)}">${esc(t)} ${tagCount[t]}</button>`).join('')}
       </div>` : '';
 
-  /* ⑥ 题型：A1 单选 / A2 病例 / B1 配伍 / X 多选（按题上的显式 type 或结构推断） */
-  const tCount = { A1: 0, A2: 0, B1: 0, X: 0 };
-  items.forEach(it => { const t = ((typeof qTypeOf === 'function') ? qTypeOf(it.q) : 'A1'); tCount[t] = (tCount[t] || 0) + 1; });
+  /* ⑥ 题型：只分单选 / 多选两档（用户要求：只留 A 型题和 X 型题） */
+  const tCount = { A: 0, X: 0 };
+  items.forEach(it => { const t = qsimIsMulti(it) ? 'X' : 'A'; tCount[t] = (tCount[t] || 0) + 1; });
   const typeChips = `<div class="chips-inline"><span class="tl" style="align-self:center">题型</span>
         <button class="chip${st.tf ? '' : ' on'}" data-tf="">全部 ${items.length}</button>
-        ${['A1', 'A2', 'B1', 'X'].filter(t => tCount[t]).map(t => `<button class="chip${st.tf === t ? ' on' : ''}" data-tf="${t}" title="${esc((typeof qTypeName === 'function') ? qTypeName(t) : t)}">${t} ${tCount[t]}</button>`).join('')}
+        ${['A', 'X'].filter(t => tCount[t]).map(t => `<button class="chip${st.tf === t ? ' on' : ''}" data-tf="${t}" title="${t === 'X' ? '多选（X 型题）' : '单选（A 型题）'}">${qsimTypeLabel(t)} ${tCount[t]}</button>`).join('')}
       </div>`;
 
   $('view').innerHTML = `
@@ -2937,14 +2935,12 @@ function renderList(mode) {
         <div><b>${acc}%</b><span>总正确率</span></div>
       </div>
       ${isWrong ? `<div class="revbar">
-        <div class="dueinfo"><b>${dueItems.length ? dueToday.length + ' / ' + dueItems.length + ' 道今天复习' : '今天没有到期的错题'}</b>
-          <span class="small muted">答对拉长间隔（1/3/8/20… 天），答错当天回来${deferN ? '；其余 ' + deferN + ' 道顺延到以后' : ''}</span></div>
+        <div class="dueinfo"><b>${dueItems.length ? dueToday.length + ' / ' + dueItems.length + ' 道今天复习' : '今天没有到期的错题'}</b></div>
         <label class="small muted" for="wRevCap">今天最多</label>
-        <select id="wRevCap" class="inp tiny">${[0, 10, 20, 30, 50, 80].map(n => `<option value="${n}"${capN === n ? ' selected' : ''}>${n ? n + ' 题' : '不限'}</option>`).join('')}</select>
+        <select id="wRevCap" class="inp tiny"><option value="0"${capN ? '' : ' selected'}>不限</option><option value="custom"${capN ? ' selected' : ''}>${capN ? '自己定（' + capN + ' 题）' : '自己定…'}</option></select>
         <button class="btn primary" id="wRevAll" ${dueToday.length ? '' : 'disabled'}>开始复习（${dueToday.length} 题）</button>
         <button class="btn" id="wRevSel" ${selKeys.length ? '' : 'disabled'}>复习选中的 ${selKeys.length} 题</button>
       </div>` : ''}
-      ${isWrong ? focusBoardHtml(shown) : ''}
       ${bankChips}
       ${basicChips}
       ${typeChips}
@@ -2952,7 +2948,7 @@ function renderList(mode) {
         <span class="tl">标签</span>
         <input type="text" id="tagFind" class="num" list="tagFindList" style="min-width:160px;flex:1 1 160px" placeholder="输入标签查找，回车选定" value="${esc(st.tag || '')}">
         <datalist id="tagFindList">${tagNames.map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>
-        <button class="btn tiny" id="tagFindAi" title="相似度：用口语描述标签，按字面相似度从词表里挑最接近的">✨ 相似度</button>
+        <button class="btn tiny" id="tagFindAi" title="AI 找标签：先让 AI 推测相关说法（同义词 / 近音错字 / 缩写，如「心梗」→「心肌梗死」），再按相似度从词表里挑最接近的">✨ 相似度</button>
         ${st.tag ? '<button class="btn tiny" id="tagFindClear">清除</button>' : ''}
       </div>` : ''}
 
@@ -2987,13 +2983,12 @@ function renderList(mode) {
         <button class="btn small${st.leech ? ' primary' : ''}" id="stLeech" title="顽固题＝反复做错、到现在还没做对的题（错 ≥ 3 次）。这些题多刷没用：先看解析、在答题页写「口诀」，或者换一本题库。">🧟 顽固题</button>
         <button class="btn small" id="stPaper" ${shown.length ? '' : 'disabled'} title="把现在筛出来的 ${shown.length} 道题存成一份套卷，之后还能接着做（计入原来的错题次数）">📄 存为练习卷</button>
         ${wfpIsDefault(st) ? '' : `<button class="btn small" id="stReset" title="把筛选和排序恢复成默认（错次 ↓、不筛选）">↺ 重置筛选</button>`}
-      </div>${st.leech ? `<div class="note small" style="margin-top:8px">🧟 顽固题：错 ≥ 3 次且到现在还没做对（共 ${shown.length} 道）。多刷没用——先看解析、写「口诀」，或者换一本题库再来。</div>` : ''}
-      ${wfpIsDefault(st) ? '' : `<div class="small muted" style="margin-top:6px">筛选和排序会记住（下次打开错题本还是这样），点「↺ 重置筛选」回默认。</div>`}` : ''}
+      </div>${st.leech ? `<div class="note small" style="margin-top:8px">🧟 顽固题：错 ≥ 3 次且到现在还没做对（共 ${shown.length} 道）。多刷没用——先看解析、写「口诀」，或者换一本题库再来。</div>` : ''}` : ''}
         </div>
       </details>
 
       <details class="fold">
-        <summary>批量操作与导出 · 已选 <b>${selN}</b> 题</summary>
+        <summary>批量操作与导出 · 已选 <b id="selN">${selN}</b> 题</summary>
         <div class="fold-body">
           <div class="tools">
             <span class="tl">勾选</span>
@@ -3030,7 +3025,7 @@ function renderList(mode) {
             <button class="btn primary" id="expSel" ${selN ? '' : 'disabled'}>导出选中（${selN}）</button>
             <button class="btn" id="expShown">导出当前列表（${shown.length}）</button>
             <details class="fold sweep" style="flex:1 1 100%">
-              <summary>导出选项 · ${({md:'Markdown',html:'HTML',json:'JSON'})[st.fmt || 'md'] || 'Markdown'}${st.withExp ? ' · 含解析' : ''}${st.withImg ? ' · 含图片' : ''}</summary>
+              <summary>导出选项 · ${({md:'Markdown',html:'HTML',pdf:'PDF',json:'JSON'})[st.fmt || 'md'] || 'Markdown'}${st.withExp ? ' · 含解析' : ''}${st.withImg ? ' · 含图片' : ''}</summary>
               <div class="fold-body">
                 <label class="chk mini"><input type="checkbox" id="withExp" ${st.withExp ? 'checked' : ''}>含解析</label>
                 <label class="chk mini"><input type="checkbox" id="withImg" ${st.withImg ? 'checked' : ''}>含图片</label>
@@ -3039,6 +3034,7 @@ function renderList(mode) {
                 <select id="fmtSel" class="num">
                   <option value="md">Markdown</option>
                   <option value="html">HTML（可打印成PDF）</option>
+                  <option value="pdf">PDF</option>
                   <option value="json">JSON</option>
                 </select>
               </div>
@@ -3058,15 +3054,20 @@ function renderList(mode) {
   HL_KW = '';                     /* web612：高亮只在本页拼串时用，画完就清，别泄到别的页 */
 
   qsimBindFold($('view'));
-  staggerList($('view'));
+  /* m32878：不再重播列表入场动画（勾选/展开时整页闪一下的元凶） */
   if (window.listTocInit) listTocInit($('view'));
 
   /* 事件 */
-  if (typeof bankPickerBind === 'function') bankPickerBind($('view'), 'listBank', v => { st.bank = v || 'all'; render(); });
+  if (typeof bankPickerBind === 'function') bankPickerBind($('view'), 'listBank', v => { st.bank = (Array.isArray(v) && !v.length) ? 'all' : (v || 'all'); render(); });
   const lbSel = $('view').querySelector('#listBank');
   if (lbSel && lbSel.tagName === 'SELECT') lbSel.onchange = () => { st.bank = lbSel.value || 'all'; render(); };
   $('view').querySelectorAll('.tag-basic-filter [data-basic]').forEach(c => c.onclick = () => {
-    st.base = c.getAttribute('data-basic') || '';
+    const bv = c.getAttribute('data-basic') || '';
+    if (!bv) { st.base = []; render(); return; }
+    const cur = qsimBaseSel(st.base);
+    const at = cur.indexOf(bv);
+    if (at >= 0) cur.splice(at, 1); else cur.push(bv);
+    st.base = cur;
     render();
   });
   /* 考点标签 chip（和题库 chip 分开绑：它们没有 data-b） */
@@ -3097,9 +3098,9 @@ function renderList(mode) {
       const txt = String((tagFind.value || '')).trim();
       if (txt.length < 2) { if (typeof toast === 'function') toast('先写一句描述，比如「和心脏有关的」', 2200); tagFind.focus(); return; }
       if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('相似度模块没加载', 1800, 'bad'); return; }
-      if (typeof toast === 'function') toast('按相似度找标签…', 900);
+      if (typeof toast === 'function') toast('AI 正在推测相近的标签…', 1200);
       TAGS.aiPickTags(txt, tagNames, picks => {
-        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没有相似度够高的标签，换个说法试试', 2200); return; }
+        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没找到相近的标签，换个说法试试', 2200); return; }
         st.tag = picks[0];
         render();
         if (typeof toast === 'function') toast('相似度选：' + picks.join(' / '), 2600, 'ok');
@@ -3173,77 +3174,20 @@ function renderList(mode) {
     else { st.minWrong = 0; st.onlyOpen = false; }
     render();
   });
-  /* 重点题折叠（默认收起，记住上次） */
-  if (!window.__fbFoldBound) {
-    window.__fbFoldBound = 1;
-    document.addEventListener('click', function (e) {
-      var b = e.target && e.target.closest && e.target.closest('[data-fbfold]');
-      if (!b) return;
-      e.preventDefault(); e.stopPropagation();
-      var box = b.closest('.focusb');
-      var ls = box && box.querySelector('.fb-ls');
-      var open = !(ls && !ls.hidden);
-      if (ls) ls.hidden = !open;
-      box.classList.toggle('is-open', open);
-      b.setAttribute('aria-expanded', String(open));
-      try { localStorage.setItem('qbank.wrong.focusfold.v1', open ? '1' : '0'); } catch (e0) {}
-    }, true);
-  }
-
-  /* #248 重点题：投票 + FLIP 重排（document 委托，重渲染也不会掉） */
-  if (!window.__fbVoteBound) {
-    window.__fbVoteBound = true;
-    document.addEventListener('click', function (e) {
-      var b = e.target.closest('#fbLs [data-vote]');
-      if (!b) return;
-      var fb = document.getElementById('fbLs');
-      var k = b.getAttribute('data-vote');
-      var vm = voteMap();
-      var turnOn = !vm[k];
-      voteSet(k, turnOn);
-      var rows = Array.prototype.slice.call(fb.children);
-      var tops = {};
-      rows.forEach(function (r) { tops[r.dataset.fk] = r.getBoundingClientRect().top; });
-      var vm2 = voteMap();
-      rows.slice().sort(function (x, y) {
-        var ox = !!vm2[x.dataset.fk], oy = !!vm2[y.dataset.fk];
-        return ox === oy ? 0 : (ox ? -1 : 1);
-      }).forEach(function (r) { fb.appendChild(r); });
-      rows.forEach(function (r) {
-        var dy = tops[r.dataset.fk] - r.getBoundingClientRect().top;
-        if (Math.abs(dy) < 1) return;
-        r.style.transition = 'none';
-        r.style.transform = 'translateY(' + dy + 'px)';
-        void r.offsetWidth;
-        r.style.transition = 'transform .55s cubic-bezier(.3,1.25,.5,1)';
-        r.style.transform = '';
-      });
-      rows.forEach(function (r, i) {
-        var on = !!vm2[r.dataset.fk];
-        r.classList.toggle('on', on);
-        var btn = r.querySelector('.fb-up');
-        btn.classList.toggle('on', on);
-        btn.setAttribute('aria-pressed', String(on));
-        var badge = r.querySelector('.fb-bd');
-        var m = /错\s*(\d+)/.exec(badge ? badge.textContent : '');
-        var base = m ? +m[1] : 0;
-        r.querySelector('.fb-n span').textContent = base + (on ? 1 : 0);
-        btn.classList.remove('is-pop'); void btn.offsetWidth; btn.classList.add('is-pop');
-      });
-      Array.prototype.forEach.call(fb.children, function (r, i) {
-        r.querySelector('.fb-rk').textContent = '#' + (i + 1);
-      });
-      if (turnOn) toast('已加权，越重要的越靠上');
-    });
-  }
   on('wRevAll', () => makePaper('错题复习 · ' + dueToday.length + ' 题', dueToday.map(it => it.k)));
   on('wRevCap', e => {
-    const v = Math.max(0, +e.target.value || 0);
+    let v = String(e.target.value || '0');
+    if (v === 'custom') {
+      const val = window.prompt('每天最多复习多少道错题？填 1–999 的整数（留空 = 不限）', String(capN || 20));
+      if (val == null) { render(); return; }                 /* 取消：恢复原状态 */
+      v = String(Math.max(0, Math.min(999, parseInt(String(val).replace(/[^0-9]/g, ''), 10) || 0)));
+    }
+    const capV = Math.max(0, parseInt(v, 10) || 0);
     try {
-      if (window.SRS_CAP && typeof SRS_CAP.set === 'function') SRS_CAP.set(v);
-      else { const s0 = JSON.parse(localStorage.getItem('qbank.srs.v1') || '{}'); s0.daily = v; localStorage.setItem('qbank.srs.v1', JSON.stringify(s0)); }
+      if (window.SRS_CAP && typeof SRS_CAP.set === 'function') SRS_CAP.set(capV);
+      else { const s0 = JSON.parse(localStorage.getItem('qbank.srs.v1') || '{}'); s0.daily = capV; localStorage.setItem('qbank.srs.v1', JSON.stringify(s0)); }
     } catch (e2) {}
-    toast(v ? '今天最多复习 ' + v + ' 题，其余顺延' : '今天不限复习张数');
+    toast(capV ? '今天最多复习 ' + capV + ' 题，其余顺延' : '今天不限复习张数');
     render();
   }, 'change');
   on('wRevSel', () => makePaper('错题复习 · ' + selKeys.length + ' 题', selKeys));
@@ -3257,13 +3201,14 @@ function renderList(mode) {
   });
   /* 重置筛选：回到「错次 ↓、不筛选」，并把这个默认值写回本机 */
   on('stReset', () => {
-    Object.assign(st, { sort: 'wrong', dir: -1, minWrong: 0, onlyOpen: false, onlyDue: false, leech: false, tf: '', base: '', tag: '' });
+    Object.assign(st, { sort: 'wrong', dir: -1, minWrong: 0, onlyOpen: false, onlyDue: false, leech: false, tf: '', base: [], tag: '' });
     render();
   });
   on('withExp', () => { st.withExp = $('withExp').checked; render(); }, 'change');
   on('withImg', () => { st.withImg = $('withImg').checked; render(); }, 'change');
   on('withSel', () => { st.withSel = $('withSel').checked; render(); }, 'change');
   on('withStat', () => { st.withStat = $('withStat').checked; render(); }, 'change');
+  on('fmtSel', () => { const el = $('fmtSel'); if (el) st.fmt = el.value; }, 'change');
   bindCommonTools(mode, shown);
   on('expSel', () => doExport(mode, shown.filter(it => st.sel.has(it.k)), $('fmtSel').value, st));
   on('expShown', () => doExport(mode, shown, $('fmtSel').value, st));
@@ -3281,12 +3226,26 @@ function renderList(mode) {
   QAI_FOCUS = null;
 }
 
+/* m32878：勾选变化只刷新「已选 N 题 / 相关按钮」，不整页重画（以前一勾就闪一下） */
+function syncSelUI(mode) {
+  const st = LP[mode];
+  const root = (mode === 'search') ? document.getElementById('sres') : document.getElementById('view');
+  const shown = st.shown || [];
+  const n = shown.filter(it => st.sel.has(it.k)).length;
+  if (root) root.querySelectorAll('.wi').forEach(node => {
+    const box = node.querySelector('.wsel');
+    if (box) box.checked = st.sel.has(node.dataset.k);
+  });
+  const sn = document.getElementById('selN'); if (sn) sn.textContent = String(n);
+  const es = document.getElementById('expSel'); if (es) { es.disabled = !n; es.textContent = '导出选中（' + n + '）'; }
+  const ws = document.getElementById('wRevSel'); if (ws) { ws.disabled = !n; ws.textContent = '复习选中的 ' + n + ' 题'; }
+}
 /* 列表页通用交互：勾选 + 批量 + 套卷/试卷命名行（各列表页共用） */
 function bindCommonTools(mode, shown) {
   const st = LP[mode];
-  on('selAll', () => { shown.forEach(it => st.sel.add(it.k)); render(); });
-  on('selInv', () => { shown.forEach(it => st.sel.has(it.k) ? st.sel.delete(it.k) : st.sel.add(it.k)); render(); });
-  on('selNone', () => { st.sel.clear(); render(); });
+  on('selAll', () => { shown.forEach(it => st.sel.add(it.k)); syncSelUI(mode); });
+  on('selInv', () => { shown.forEach(it => st.sel.has(it.k) ? st.sel.delete(it.k) : st.sel.add(it.k)); syncSelUI(mode); });
+  on('selNone', () => { st.sel.clear(); syncSelUI(mode); });
   document.querySelectorAll('[data-batch]').forEach(b => b.onclick = () => batch(mode, b.dataset.batch));
   /* ③ 批量加考点标签：输入框里写名字（候选来自考点词表），一次给选中的题都贴上 */
   on('batchTagOk', () => {
@@ -3497,6 +3456,10 @@ function itemHtml(it, mode, aiHit) {
     ${(open || !snippet) ? '' : `<div class="wi-hit"><b>${esc(snippet.label)}</b>${hl(snippet.text)}</div>`}
     ${open ? `
     <div class="wi-body">
+      <div class="wi-quick">
+        <button class="btn" data-act="lec" title="打开讲义，直接定位到这道题对应的讲义页">📚 书本</button>
+        <button class="btn" data-act="sim" title="不用进题库，直接在这里打开这道题的相似题">🔍 相似题</button>
+      </div>
       ${q.group ? `<div class="gstem"><b>共用题干：</b>${hlRich(q.group)}</div>` : ''}
       <div class="stem-sm">${hlRich(q.stem)}</div>
       <div class="opts-sm">${q.options.map((o, i) => {
@@ -3508,13 +3471,10 @@ function itemHtml(it, mode, aiHit) {
       <div class="small" style="margin:6px 0">我的选择：<b>${(rec.sel || []).join('') || '—'}</b>${rec.ts ? `　最近作答：${fmtTime(rec.ts)}` : ''}　错 ${rec.wrong || 0} 次 / 作答 ${rec.tries || 0} 次${custom ? '　<span class="mini-tag">已自定义解析</span>' : ''}</div>
       ${richBox(k, explainOf(k, q), custom, '解析')}
       <div class="actions" style="margin-top:10px">
-        <button class="btn" data-act="note">${custom ? '改解析' : '写解析'}</button>
         <button class="btn" data-act="fix" title="题库答案写错了 / 自己点错了：可以在这里改">${hasFix(k) ? '改答案（已修正）' : '改答案'}</button>
         <button class="btn" data-act="ai" title="让 AI 写解析（可以带上本地知识库的资料）">AI 解析</button>
-        <button class="btn" data-act="variant" title="让 AI 照这道题出几道同考点的新题（变式题），并跟库里相似的老题对比">变式题</button>
-        ${(mode === 'wrong' || mode === 'due') ? `<button class="btn" data-act="kick" title="只把「错题 / 待复习」标记去掉，作答次数、收藏、自定义解析都留着（5 秒内可撤销）">✗ 剔除错题</button>` : ''}
-        <button class="btn" data-act="sim" title="不用进题库，直接在这里打开这道题的相似题（同一个阅读面板）">相似题</button>
-        <button class="btn" data-act="link">去题库里做这道题</button>
+        ${(mode === 'wrong' || mode === 'due') ? `<button class="btn" data-act="kick" title="只把「错题 / 待复习」标记去掉，作答次数、收藏、自定义解析都留着（5 秒内可撤销）">✕ 移出错题本</button>` : ''}
+        <button class="btn" data-act="link">跳转到题库</button>
       </div>
       <div class="note-host"></div>
       <div class="fix-host"></div>
@@ -3538,11 +3498,26 @@ function itemHost(node, st, k, sel) {
 function bindItem(node, mode, it) {
   const st = LP[mode], k = node.dataset.k;
   const box = node.querySelector('.wsel');
-  if (box) box.onchange = () => { box.checked ? st.sel.add(k) : st.sel.delete(k); render(); };
+  if (box) box.onchange = () => { if (box.checked) st.sel.add(k); else st.sel.delete(k); syncSelUI(mode); };
   node.querySelectorAll('[data-act]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
     const act = btn.dataset.act;
-    if (act === 'open') { st.open.has(k) ? st.open.delete(k) : st.open.add(k); render(); }
+    if (act === 'open') {
+      /* m32878：只换这一张卡，不整页重画（整页重画 + 入场动画 = 点一下跳一下） */
+      st.open.has(k) ? st.open.delete(k) : st.open.add(k);
+      const aiHit = node.classList.contains('ai-wi');
+      const oldHL = HL_KW; HL_KW = st.kw || '';
+      const tmp = document.createElement('div');
+      tmp.innerHTML = itemHtml(it, mode, aiHit);
+      HL_KW = oldHL;
+      const fresh = tmp.firstElementChild;
+      if (fresh && node.parentNode) {
+        node.parentNode.replaceChild(fresh, node);
+        bindItem(fresh, mode, it);
+        richBindAll(fresh);
+        if (window.listTocInit) { const hostEl = (mode === 'search') ? $('sres') : $('view'); if (hostEl) listTocInit(hostEl); }
+      } else render();
+    }
     else if (act === 'pull') {
       if (typeof pullOne === 'function' && pullOne(k)) {
         const card = btn.closest('.wi');
@@ -3579,6 +3554,30 @@ function bindItem(node, mode, it) {
       const h = itemHost(node, st, k, cls);
       if (h) fn(h, k, it.q);
     }
+    else if (act === 'lec') {
+      if (!window.LECTURE || typeof window.LECTURE.open !== 'function') { toast('讲义模块没加载'); return; }
+      const lb = allBanks().find(x => !x.paper && k.indexOf(x.id + '#') === 0);
+      const lqid = (it.q && it.q.id != null) ? it.q.id : (lb ? k.slice(lb.id.length + 1) : '');
+      window.__QTEST = {
+        stem: ((it.q.group ? it.q.group + ' ' : '') + String(it.q.stem || '')),
+        opts: (it.q.options || []).map(function (o, i) { return optText(o, 'ABCDEFGHIJKL'[i]); })
+      };
+      try { if (lb) { QZ.bankId = lb.id; QZ.cur = isNaN(+lqid) ? lqid : +lqid; } } catch (eL0) {}
+      let ln = 0;
+      const lfire = function () {
+        try { window.LECTURE.locate(false); } catch (eL1) {}
+        setTimeout(function () { window.__QTEST = null; }, 0);
+      };
+      const lwait = function () {
+        const ff = window.LECTURE.files ? window.LECTURE.files() : null;
+        if (ff && ff.length) { lfire(); return; }
+        if (++ln < 40) { setTimeout(lwait, 120); return; }
+        lfire();
+      };
+      window.LECTURE.open();
+      setTimeout(lwait, 80);
+      setTimeout(function () { window.__QTEST = null; }, 12000);
+    }
     else if (act === 'sim') {
       if (!window.SIMQ || !window.SIMQ.openFor) { toast('相似题模块没加载'); return; }
       var sb = it.bank || null;
@@ -3605,11 +3604,36 @@ function bindItem(node, mode, it) {
 }
 
 /* ---------------- 导出 ---------------- */
+/* m32878：导出 PDF —— 用隐藏 iframe 打开同一份打印稿，调浏览器打印（选「另存为 PDF」） */
+function printPdfHtml(html) {
+  const old = document.getElementById('qPdfFrame');
+  if (old) old.remove();
+  const fr = document.createElement('iframe');
+  fr.id = 'qPdfFrame';
+  fr.setAttribute('aria-hidden', 'true');
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr);
+  const doc = fr.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  let fired = false;
+  const go = () => {
+    if (fired) return;
+    fired = true;
+    try { fr.contentWindow.focus(); fr.contentWindow.print(); }
+    catch (e) { toast('打开打印失败：' + (e && e.message || e), 2600, 'bad'); }
+    setTimeout(() => { try { fr.remove(); } catch (e2) {} }, 60000);
+  };
+  fr.onload = go;
+  setTimeout(go, 600);
+  toast('已生成打印稿：在打印窗口选「另存为 PDF」', 3200, 'ok');
+}
 function doExport(mode, items, fmt, st) {
   if (!items.length) { toast('没有可导出的题目'); return; }
   const withExp = st.withExp !== false, withImg = st.withImg !== false;
   const withSel = st.withSel !== false, withStat = st.withStat !== false;
-  const bankName = st.bank === 'all' ? '' : (allBanks().find(b => b.id === st.bank) || {}).title;
+  const bankName = qsimBankSel(st.bank).map(id => (allBanks().find(b => b.id === id) || {}).title).filter(Boolean).join(' / ');
   const title = (mode === 'wrong' ? '错题集' : mode === 'fav' ? '收藏集' : '搜索结果') + (bankName ? ' · ' + bankName : '');
   const base = safeName(title) + '-' + stamp();
   const opt = { withExp: withExp, withImg: withImg, withSel: withSel, withStat: withStat };
@@ -3629,12 +3653,14 @@ function doExport(mode, items, fmt, st) {
       }))
     };
     download(base + '.json', JSON.stringify(data, null, 2), 'application/json');
+  } else if (fmt === 'pdf') {
+    printPdfHtml(buildHtml(title, items, Object.assign({}, opt, { pdf: true })));
   } else if (fmt === 'html') {
     download(base + '.html', buildHtml(title, items, opt), 'text/html');
   } else {
     download(base + '.md', buildMd(title, items, opt), 'text/markdown');
   }
-  toast('已导出 ' + items.length + ' 题');
+  if (fmt !== 'pdf') toast('已导出 ' + items.length + ' 题');
 }
 
 function metaLine(it, o) {
@@ -3718,10 +3744,11 @@ h1{font-size:22px} .intro{color:#6b7280;font-size:13px;margin-bottom:20px}
 .exp th,.exp td{border:1px solid #e5e7eb;padding:6px 9px;vertical-align:top;text-align:left}
 .exp th{background:#f8fafc;font-weight:700}
 .exp tbody tr:nth-child(even){background:#fcfdfe}
-@media print{ body{padding:0} .q{page-break-inside:avoid} }
+@page{size:A4;margin:13mm 12mm}
+@media print{ body{padding:0;max-width:none} .q{page-break-inside:avoid} }
 </style></head><body>
 <h1>${esc(title)}</h1>
-<div class="intro">导出时间：${fmtTime(Date.now())}　共 ${items.length} 题　（用浏览器「打印 → 另存为 PDF」即可得到 PDF）</div>
+<div class="intro">导出时间：${fmtTime(Date.now())}　共 ${items.length} 题　（${o.pdf ? '在打印窗口里选「另存为 PDF」' : '用浏览器「打印 → 另存为 PDF」即可得到 PDF'}）</div>
 ${body}
 </body></html>`;
 }
@@ -3781,32 +3808,33 @@ function renderSearch() {
     $('view').innerHTML = `
       <div class="card sbar-sticky" id="sbar" style="margin-bottom:14px">
         <div class="field" style="margin-top:0">
-          <label>关键词（题干 / 选项 / 解析 / 题库名都能搜；空格分开＝每个词都要命中）　按 <b>/</b> 可直接聚焦这里</label>
+          <label>关键词</label>
           <div class="sbox-row">
             <div class="sbox">
               <input type="text" id="sq" value="${esc(st.kw || '')}" placeholder="例如：肾素　PaO2　树胶样肿" autocomplete="off" spellcheck="false">
               <button class="btn tiny" id="sqClear" title="清空" style="display:${st.kw ? '' : 'none'}">×</button>
             </div>
             ${qaiBtnHtml('sqAi')}
+            <button type="button" class="btn primary sbox-go" id="sqGo" title="按当前条件搜索（回车也行）">🔍 搜索</button>
           </div>
           ${qaiScopeHtml()}
           <div class="basic-seg tag-basic-filter" id="sqBasicRow">
             <span class="basic-seg-label">基本</span>
             <div class="basic-seg-opts">
-              <button type="button" class="basic-opt${st.base ? '' : ' on'}" data-basic="">全部</button>
-              ${basicTags().map(t => `<button type="button" class="basic-opt${st.base === t ? ' on' : ''}" data-basic="${esc(t)}">${esc(t)}</button>`).join('')}
+              <button type="button" class="basic-opt${qsimBaseSel(st.base).length ? '' : ' on'}" data-basic="">全部</button>
+              ${basicTags().map(t => `<button type="button" class="basic-opt${qsimBaseSel(st.base).indexOf(t) >= 0 ? ' on' : ''}" data-basic="${esc(t)}">${esc(t)}</button>`).join('')}
             </div>
           </div>
           <div class="tools tag-search-row">
             <span class="tl">标签</span>
             <input type="text" id="sqTag" class="num" list="sqTagList" style="min-width:160px;flex:1 1 160px" placeholder="输入标签查找，回车选定" value="${esc(st.tag || '')}">
             <datalist id="sqTagList">${tagVocabOptions(true)}</datalist>
-            <button class="btn tiny" id="sqTagAi" title="相似度：用口语描述标签，按字面相似度从词表里挑最接近的">✨ 相似度</button>
+            <button class="btn tiny" id="sqTagAi" title="AI 找标签：先让 AI 推测相关说法（同义词 / 近音错字 / 缩写，如「心梗」→「心肌梗死」），再按相似度从词表里挑最接近的">✨ 相似度</button>
             <button class="btn tiny" id="sqTagClear" style="display:${st.tag ? '' : 'none'}">清除</button>
           </div>
           <div class="chips-inline" style="margin-top:6px"><span class="tl" style="align-self:center">题型</span>
             <button class="chip${st.tf ? '' : ' on'}" data-tf="">全部</button>
-            ${['A1', 'A2', 'B1', 'X'].map(t => `<button class="chip${st.tf === t ? ' on' : ''}" data-tf="${t}">${t}</button>`).join('')}
+            ${['A', 'X'].map(t => `<button class="chip${st.tf === t ? ' on' : ''}" data-tf="${t}" title="${t === 'X' ? '多选（X 型题）' : '单选（A 型题）'}">${qsimTypeLabel(t)}</button>`).join('')}
           </div>
         </div>
         <div class="tools" id="shistRow" style="margin-top:8px"></div>
@@ -3849,6 +3877,15 @@ function renderSearch() {
     });
     on('sqClear', () => { st.kw = ''; el.value = ''; const c = $('sqClear'); if (c) c.style.display = 'none'; clearTimeout(QAI.timer); QAI.timer = 0; qaiAbort(); el.focus(); paintSearch(); });
     on('sqAi', qaiToggleSearch);
+    on('sqGo', () => {
+      const el2 = $('sq'); if (!el2) return;
+      st.kw = el2.value;
+      clearTimeout(sTimer);
+      pushHist(st.kw);
+      paintSearch(true);
+      if (QAI.on && st.kw.trim().length >= 2) qaiSchedule(st.kw, 0);
+      try { el2.focus(); } catch (e) {}
+    });
     $('sbar').querySelectorAll('[data-qscope]').forEach(c => c.onclick = () => {
       QAI.scope = c.getAttribute('data-qscope') || 'all';
       qaiSave();
@@ -3856,9 +3893,18 @@ function renderSearch() {
       paintSearch();
     });
     $('sbar').querySelectorAll('[data-basic]').forEach(c => c.onclick = () => {
-      st.base = c.getAttribute('data-basic') || '';
+      const bv = c.getAttribute('data-basic') || '';
+      if (!bv) st.base = [];
+      else {
+        const cur = qsimBaseSel(st.base);
+        const at = cur.indexOf(bv);
+        if (at >= 0) cur.splice(at, 1); else cur.push(bv);
+        st.base = cur;
+      }
+      const sel = qsimBaseSel(st.base);
       $('sbar').querySelectorAll('[data-basic]').forEach(b => {
-        b.classList.toggle('on', (b.getAttribute('data-basic') || '') === st.base);
+        const x = b.getAttribute('data-basic') || '';
+        b.classList.toggle('on', x ? sel.indexOf(x) >= 0 : !sel.length);
       });
       paintSearch();
     });
@@ -3894,9 +3940,9 @@ function renderSearch() {
       if (txt.length < 2) { if (typeof toast === 'function') toast('先写一句描述，比如「心脏相关的」', 2200); if (inp) inp.focus(); return; }
       if (typeof TAGS === 'undefined' || !TAGS.aiPickTags) { if (typeof toast === 'function') toast('相似度模块没加载', 1800, 'bad'); return; }
       const pool = (typeof TAGS.all === 'function') ? TAGS.all() : [];
-      if (typeof toast === 'function') toast('按相似度找标签…', 900);
+      if (typeof toast === 'function') toast('AI 正在推测相近的标签…', 1200);
       TAGS.aiPickTags(txt, pool, picks => {
-        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没有相似度够高的标签，换个说法试试', 2200); return; }
+        if (!picks || !picks.length) { if (typeof toast === 'function') toast('没找到相近的标签，换个说法试试', 2200); return; }
         st.tag = picks[0];
         const e2 = $('sqTag'); if (e2) e2.value = picks[0];
         const c2 = $('sqTagClear'); if (c2) c2.style.display = '';
@@ -3921,34 +3967,72 @@ function paintSearch(anim) {
     : scope === 'due' ? isDue(it.k)
     : scope === 'undone' ? !ANS[it.k] : true;
   const tagOK = it => !st.tag || tagListOf(it.k).indexOf(st.tag) >= 0;
-  const baseOK = it => !st.base || tagListOf(it.k).indexOf(st.base) >= 0;
+  const baseSelS = qsimBaseSel(st.base);
+  const baseOK = it => !baseSelS.length || baseSelS.some(t => tagListOf(it.k).indexOf(t) >= 0);
   /* ⑥ 题型筛选 */
-  const typeOK = it => !st.tf || ((typeof qTypeOf === 'function' ? qTypeOf(it.q) : 'A1') === st.tf);
+  const typeOK = it => qsimTypeHit(it, st.tf);
   /* 第 16 条：搜索支持按题库筛选（st.bank 早就存在 mkState 里，但一直没用上） */
-  const bankOK = it => !st.bank || st.bank === 'all' || (it.bank && it.bank.id === st.bank);
-  let local = kw ? collect('all', kw, QAI.scope || 'all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK) : [];
+  const bankSelS = qsimBankSel(st.bank);
+  const bankOK = it => !bankSelS.length || (it.bank && bankSelS.indexOf(it.bank.id) >= 0);
+  /* m32878：错题本同款筛选（错次 ≥ / 还没做对 / 今天该复习 / 顽固题） */
+  const advOK = it => {
+    if (st.minWrong && (it.rec.wrong || 0) < st.minWrong) return false;
+    if (st.onlyOpen && (it.rec.ok === true && !it.rec.redo)) return false;
+    if (st.onlyDue && !isDue(it.k)) return false;
+    return true;
+  };
+  const keep = it => scopeOK(it) && bankOK(it) && tagOK(it) && baseOK(it) && typeOK(it) && advOK(it);
+  let local = kw ? collect('all', kw, QAI.scope || 'all').filter(keep) : [];
   const aiHits = (QAI.on && kw.length >= 2)
-    ? qaiMatch(collect('all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK), kw, 120)
+    ? qaiMatch(collect('all').filter(keep), kw, 120)
     : [];
   const aiKeys = new Set(aiHits.map(it => it.k));
   let items = [];
   if (kw) {
     items = aiHits.slice();
     items = items.concat(local.filter(it => !aiKeys.has(it.k)));
-  } else if (st.tag || st.base || st.tf || (st.bank && st.bank !== 'all')) {
-    /* 只有标签 / 基本标签 / 题型 / 题库、没有关键词：也把筛选下的题列出来 */
-    items = collect('all').filter(scopeOK).filter(bankOK).filter(tagOK).filter(baseOK).filter(typeOK);
+  } else {
+    /* 没输关键词也把当前范围 / 筛选下的题列出来（「全部」= 所有题） */
+    items = collect('all').filter(keep);
   }
   const total = items.length;
   const filterBits = [];
   if (st.tag) filterBits.push('标签「' + st.tag + '」');
-  if (st.base) filterBits.push('基本「' + st.base + '」');
-  if (st.tf) filterBits.push('题型 ' + st.tf);
+  if (baseSelS.length) filterBits.push('基本「' + baseSelS.join('、') + '」');
+  if (st.tf) filterBits.push('题型 ' + qsimTypeLabel(st.tf));
+  if (st.minWrong) filterBits.push('错次 ≥ ' + st.minWrong);
+  if (st.onlyOpen) filterBits.push('还没做对');
+  if (st.onlyDue) filterBits.push('今天该复习');
   const filterLabel = filterBits.join(' · ');
-  const foldS = qsimApply(items.slice(0, 300), QAI.on || !!kw);
+  /* m32878：排序（和错题本同一套 SORTS） */
+  const S = SORTS[st.sort] || SORTS.wrong;
+  const cmp = (a, b) => S.cmp(a, b) * (st.dir > 0 ? 1 : -1);
+  let ordered;
+  if (aiHits.length) {
+    ordered = aiHits.slice().concat(items.filter(it => !aiKeys.has(it.k)).sort(cmp));
+  } else {
+    ordered = items.slice().sort(cmp);
+  }
+  const foldS = qsimApply(ordered.slice(0, 300), QAI.on || !!kw);
   const simHiddenS = foldS.hidden;
   const shown = foldS.list;
   st.shown = shown;
+  /* 翻页：条件没变就不复位页码（勾选 / 批量操作 / 目录跳转不会跳回第一页） */
+  const condSig = JSON.stringify([kw, scope, st.bank, st.tag, st.base, st.tf, st.sort, st.dir, st.minWrong, st.onlyOpen, st.onlyDue, st.leech, QAI.on]);
+  if (!st.condSig || st.condSig !== condSig) { st.condSig = condSig; st.page = 1; }
+  const pgSize = 20;
+  const pages = Math.max(1, Math.ceil(shown.length / pgSize));
+  const page = Math.max(1, Math.min(pages, +st.page || 1));
+  st.page = page;
+  const pageShown = shown.slice((page - 1) * pgSize, page * pgSize);
+  const selN = shown.filter(it => st.sel.has(it.k)).length;
+  const advFiltered = st.minWrong || st.onlyOpen || st.onlyDue || st.leech;
+  const advDefault = st.sort === 'wrong' && +st.dir === -1 && !advFiltered;
+  const pagerHtml = pages > 1 ? `<div class="nb-pager sr-pager">
+      <button class="btn tiny" data-pg="prev"${page <= 1 ? ' disabled' : ''}>‹ 上一页</button>
+      <span>第 ${page} / ${pages} 页 · 共 ${shown.length} 题</span>
+      <button class="btn tiny" data-pg="next"${page >= pages ? ' disabled' : ''}>下一页 ›</button>
+    </div>` : '';
 
   const scopes = [['all', '全部'], ['wrong', '错题'], ['fav', '收藏'], ['due', '待复习'], ['undone', '没做过的']];
   host.innerHTML = `
@@ -3957,48 +4041,160 @@ function paintSearch(anim) {
         <span class="tl">范围</span>
         ${scopes.map(([k, t]) => `<button class="chip${scope === k ? ' on' : ''}" data-scope="${k}">${t}</button>`).join('')}
         <span class="tl" style="margin-left:10px">题库</span>
-        ${(typeof bankPickerHtml === 'function') ? bankPickerHtml('sBank', st.bank || 'all', { all: true }) : `<select id="sBank" class="inp tiny" title="只在选中的题库里搜">
+        ${(typeof bankPickerHtml === 'function') ? bankPickerHtml('sBank', bankSelS.length ? bankSelS : 'all', { all: true, multi: true }) : `<select id="sBank" class="inp tiny" title="只在选中的题库里搜">
           <option value="all">全部题库</option>
           ${allBanks().filter(b => !b.paper).map(b => `<option value="${esc(b.id)}"${st.bank === b.id ? ' selected' : ''}>${esc(b.title || b.id)}</option>`).join('')}
         </select>`}
         <span class="spacer-grow"></span>
-        <span class="tl">${kw ? '命中 ' + total + ' 题' + (total > shown.length ? '（只显示前 ' + shown.length + ' 条）' : '') : (filterLabel ? esc(filterLabel) + '：' + total + ' 题' : '输入关键词开始搜索')}</span>
+        <span class="tl">${(kw ? '命中 ' : '') + (filterLabel ? esc(filterLabel) + '：' : '') + total + ' 题' + (total > 300 ? '（只显示前 300 条）' : '') + (pages > 1 ? ' · 第 ' + page + '/' + pages + ' 页' : '')}</span>
         ${QAI.on && kw.length >= 2 ? qaiNoteHtml(kw, aiHits.length) : ''}
         ${shown.length ? '<button class="btn" id="sExp">导出这 ' + shown.length + ' 题</button>' : ''}
         ${shown.length ? '<button class="btn primary" id="sPaper">组成套卷做一遍</button>' : ''}
       </div>
+      ${pagerHtml}
+      <details class="fold adv" id="searchAdv">
+        <summary>排序与筛选 · <b>${S.label} ${ARROW(st.dir)}</b>${advFiltered ? ' · 已加条件' : ''}</summary>
+        <div class="fold-body">
+          <div class="tools">
+            <span class="tl">排序（点第二次反向）</span>
+            ${Object.keys(SORTS).map(id => {
+              const active = st.sort === id;
+              const dir = active ? st.dir : SORTS[id].def;
+              return `<button class="chip${active ? ' on' : ''}" data-s="${id}">${SORTS[id].label} ${ARROW(dir)}</button>`;
+            }).join('')}
+          </div>
+          <div class="tools">
+            <span class="tl">筛选</span>
+            <span class="tl">错次 ≥</span><input type="number" min="0" value="${st.minWrong}" id="minW" class="num">
+            <label class="chk mini"><input type="checkbox" id="onlyOpen" ${st.onlyOpen ? 'checked' : ''}>只看还没做对的</label>
+            <label class="chk mini"><input type="checkbox" id="onlyDue" ${st.onlyDue ? 'checked' : ''}>只看今天该复习的</label>
+            <span class="spacer-grow"></span>
+            <button class="btn small${st.leech ? ' primary' : ''}" id="stLeech" title="顽固题＝反复做错、到现在还没做对的题（错 ≥ 3 次）。这些题多刷没用：先看解析、在答题页写「口诀」，或者换一本题库。">🧟 顽固题</button>
+            <button class="btn small" id="stPaper" ${shown.length ? '' : 'disabled'} title="把现在筛出来的 ${shown.length} 道题存成一份套卷，之后还能接着做（计入原来的错题次数）">📄 存为练习卷</button>
+            ${advDefault ? '' : `<button class="btn small" id="stReset" title="把排序和筛选恢复成默认（错次 ↓、不筛选）">↺ 重置筛选</button>`}
+          </div>
+          ${st.leech ? `<div class="note small" style="margin-top:8px">🧟 顽固题：错 ≥ 3 次且到现在还没做对（共 ${shown.length} 道）。多刷没用——先看解析、写「口诀」，或者换一本题库再来。</div>` : ''}
+        </div>
+      </details>
+      <details class="fold">
+        <summary>批量操作与导出 · 已选 <b id="selN">${selN}</b> 题</summary>
+        <div class="fold-body">
+          <div class="tools">
+            <span class="tl">勾选</span>
+            <button class="btn" id="selAll">全选（${shown.length}）</button>
+            <button class="btn" id="selInv">反选</button>
+            <button class="btn" id="selNone">清空</button>
+          </div>
+          <div class="tools">
+            <span class="tl">对选中的题</span>
+            <button class="btn" data-batch="fav">☆ 收藏</button>
+            <button class="btn" data-batch="unfav">取消收藏</button>
+            <button class="btn" data-batch="kick">✗ 剔除错题（保留记录）</button>
+            <button class="btn" data-batch="mastered">✓ 标记已掌握</button>
+            <button class="btn" data-batch="clearCount">清空作答/错误次数</button>
+            <button class="btn danger" data-batch="drop">移除记录</button>
+            <button class="btn" data-batch="tagAdd" title="给选中的题一起加一个考点标签（标签会加进你的考点词表）">+ 加考点标签</button>
+            <button class="btn primary" data-batch="paper">组成套卷重做</button>
+            <button class="btn" data-batch="exam">模拟考试</button>
+          </div>
+          <div class="tools" id="tagRow" style="display:none">
+            <span class="tl">考点标签</span>
+            <input type="text" id="batchTag" class="num" list="batchTagList" placeholder="写一个考点名（可从词表里挑）" style="min-width:170px;flex:1 1 170px">
+            <datalist id="batchTagList">${tagVocabOptions()}</datalist>
+            <button class="btn primary" id="batchTagOk">给选中的加</button>
+            <button class="btn" id="batchTagCancel">取消</button>
+          </div>
+          ${paperRowsHtml()}
+          <div class="tools">
+            <span class="tl">导出</span>
+            <button class="btn primary" id="expSel" ${selN ? '' : 'disabled'}>导出选中（${selN}）</button>
+            <button class="btn" id="expShown">导出当前列表（${shown.length}）</button>
+            <details class="fold sweep" style="flex:1 1 100%">
+              <summary>导出选项 · ${({md:'Markdown',html:'HTML',pdf:'PDF',json:'JSON'})[st.fmt || 'md'] || 'Markdown'}${st.withExp ? ' · 含解析' : ''}${st.withImg ? ' · 含图片' : ''}</summary>
+              <div class="fold-body">
+                <label class="chk mini"><input type="checkbox" id="withExp" ${st.withExp ? 'checked' : ''}>含解析</label>
+                <label class="chk mini"><input type="checkbox" id="withImg" ${st.withImg ? 'checked' : ''}>含图片</label>
+                <label class="chk mini"><input type="checkbox" id="withSel" ${st.withSel ? 'checked' : ''}>含我的选择（错项）</label>
+                <label class="chk mini"><input type="checkbox" id="withStat" ${st.withStat ? 'checked' : ''}>含错次统计</label>
+                <select id="fmtSel" class="num">
+                  <option value="md">Markdown</option>
+                  <option value="html">HTML（可打印成PDF）</option>
+                  <option value="pdf">PDF</option>
+                  <option value="json">JSON</option>
+                </select>
+              </div>
+            </details>
+          </div>
+        </div>
+      </details>
     </div>
     ${qsimFoldNoteHtml(simHiddenS)}
-    ${shown.length ? shown.map(it => itemHtml(it, 'search', aiKeys.has(it.k))).join('')
+    ${shown.length ? pageShown.map(it => itemHtml(it, 'search', aiKeys.has(it.k))).join('')
       : (kw ? '<div class="card"><div class="empty">' + (QAI.on ? qaiEmptyText(kw) : '没搜到。换个关键词，或者把范围放宽到「全部」。') + '</div></div>'
-        : (filterLabel ? '<div class="card"><div class="empty">' + esc(filterLabel) + ' 下还没有题目。换个标签 / 基本标签，或者输入关键词再搜。</div></div>' : ''))}`;
+        : (filterLabel ? '<div class="card"><div class="empty">' + esc(filterLabel) + ' 下还没有题目。换个标签 / 基本标签，或者输入关键词再搜。</div></div>'
+          : '<div class="card"><div class="empty">还没有题目。换个范围 / 题库，或者输入关键词再搜。</div></div>'))}
+    ${pages > 1 ? pagerHtml : ''}`;
   qsimBindFold(host);
   HL_KW = '';
   paintHist();
   saveLast();
   qaiBindNote(host, kw);
-  /* 只在「点范围 / 按回车搜 / 清空」这种明确动作时播入场，
-     敲字的时候不播（每敲一下重播会闪） */
-  if (anim) staggerList($('sres'));
   if (window.listTocInit) listTocInit($('sres'));
 
   host.querySelectorAll('[data-scope]').forEach(c => c.onclick = () => { st.scope = c.dataset.scope; paintSearch(true); });
   const sbk = host.querySelector('#sBank');
   if (sbk) sbk.onchange = () => { st.bank = sbk.value || 'all'; paintSearch(true); };
-  if (typeof bankPickerBind === 'function') bankPickerBind(host, 'sBank', v => { st.bank = v || 'all'; paintSearch(true); });
+  if (typeof bankPickerBind === 'function') bankPickerBind(host, 'sBank', v => { st.bank = (Array.isArray(v) && !v.length) ? 'all' : (v || 'all'); paintSearch(true); });
+  host.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => {
+    if (b.disabled) return;
+    st.page = Math.max(1, Math.min(pages, (b.dataset.pg === 'prev' ? page - 1 : page + 1)));
+    paintSearch();
+    try { const y = host.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 4; window.scrollTo(0, Math.max(0, y)); } catch (e) {}
+  });
+  host.querySelectorAll('[data-s]').forEach(c => c.onclick = () => {
+    const id = c.dataset.s;
+    if (st.sort === id) st.dir = -(st.dir || SORTS[id].def);
+    else { st.sort = id; st.dir = SORTS[id].def; }
+    paintSearch(true);
+  });
+  on('minW', () => { st.minWrong = Math.max(0, +$('minW').value || 0); st.leech = false; paintSearch(true); }, 'change');
+  on('onlyOpen', () => { st.onlyOpen = $('onlyOpen').checked; st.leech = false; paintSearch(true); }, 'change');
+  on('onlyDue', () => { st.onlyDue = $('onlyDue').checked; paintSearch(true); }, 'change');
+  on('stLeech', () => {
+    st.leech = !st.leech;
+    if (st.leech) { st.minWrong = 3; st.onlyOpen = true; st.onlyDue = false; }
+    else { st.minWrong = 0; st.onlyOpen = false; }
+    paintSearch(true);
+  });
+  on('stPaper', () => {
+    if (!shown.length) { toast('现在没有筛出来的题'); return; }
+    const kw0 = String(st.kw || '').trim();
+    makePaper((st.leech ? '顽固题' : (kw0 ? '「' + kw0.slice(0, 12) + '」' : '搜索')) + '练习 · ' + shown.length + ' 题', shown.map(it => it.k));
+  });
+  on('stReset', () => {
+    Object.assign(st, { sort: 'wrong', dir: -1, minWrong: 0, onlyOpen: false, onlyDue: false, leech: false, page: 1 });
+    paintSearch(true);
+  });
+  on('withExp', () => { st.withExp = $('withExp').checked; }, 'change');
+  on('withImg', () => { st.withImg = $('withImg').checked; }, 'change');
+  on('withSel', () => { st.withSel = $('withSel').checked; }, 'change');
+  on('withStat', () => { st.withStat = $('withStat').checked; }, 'change');
+  on('fmtSel', () => { const el = $('fmtSel'); if (el) st.fmt = el.value; }, 'change');
+  bindCommonTools('search', shown);
   host.querySelectorAll('.wi').forEach(node => {
     const it = shown.find(x => x.k === node.dataset.k);
     if (it) bindItem(node, 'search', it);
   });
   richBindAll(host);
-  on('sExp', () => doExport('search', shown, 'md', st));
+  on('expSel', () => doExport('search', shown.filter(it => st.sel.has(it.k)), $('fmtSel') ? $('fmtSel').value : 'md', st));
+  on('expShown', () => doExport('search', shown, $('fmtSel') ? $('fmtSel').value : 'md', st));
+  on('sExp', () => doExport('search', shown, $('fmtSel') ? $('fmtSel').value : 'md', st));
   on('sPaper', () => makePaper('搜索套卷 · ' + shown.length + ' 题', shown.map(it => it.k)));
 }
-
 function paintHist() {
   const row = $('shistRow');
   if (!row) return;
-  if (!SHIST.length) { row.innerHTML = '<span class="tl">搜过的关键词会留在这里，下次点一下就能再搜</span>'; return; }
+  if (!SHIST.length) { row.innerHTML = ''; return; }
   row.innerHTML = '<span class="tl">最近搜过</span>' + SHIST.map((k, i) => `<button class="chip" data-hist="${i}">${esc(k)}</button>`).join('') + '<button class="btn tiny ghost" id="histClear">清空</button>';
   row.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => {
     const kw = SHIST[+b.dataset.hist] || '';
@@ -4253,12 +4449,7 @@ function ctxRichItems(el, node) {
     { t: '加粗', icon: 'B', d: 'Ctrl+B', run: fmt('bold') },
     { t: '斜体', icon: 'I', d: 'Ctrl+I', run: fmt('italic') },
     { t: '删除线', icon: 'S', run: fmt('strikeThrough') },
-    { t: '行内代码', icon: '‹›', run: code },
-    CTX_SEP,
-    { t: '转成标题', icon: 'H', run: conv('h3') },
-    { t: '转成无序清单', icon: '•', run: conv('ul') },
-    { t: '转成有序清单', icon: '1.', run: conv('ol') },
-    { t: '转成引用', icon: '❝', run: conv('quote') }
+    { t: '行内代码', icon: '‹›', run: code }
   ]);
 }
 /* ---- 题目卡片：收藏 / 错题 / 复制 ---- */

@@ -322,18 +322,24 @@
   }
 
   /* ---------- 目录里的题库统计（含子目录汇总） ---------- */
+  function statAcc(a) {
+    /* m32044：正确率按累计作答算 =（累计作答 − 累计答错）÷ 累计作答，与错题本「总正确率」同一口径 */
+    a.acc = a.tries ? Math.round((a.tries - a.wrong) * 100 / a.tries) : (a.done ? Math.round(a.ok / a.done * 100) : 0);
+    return a;
+  }
   function bankStat(b) {
-    var n = b.questions.length, done = 0, ok = 0, wr = 0;
+    var n = b.questions.length, done = 0, ok = 0, wr = 0, tries = 0, wrong = 0;
     b.questions.forEach(function (q) {
       var k = kOf(b, q), a = ANS[k];
-      if (a && !a.redo) { done++; if (a.ok) ok++; }
+      if (a && !a.redo) { done++; if (a.ok) ok++; tries += (+a.tries || 0); wrong += (+a.wrong || 0); }
       if (a && (a.wrong || 0) > 0 && !a.fixed) wr++;
     });
-    return { n: n, done: done, ok: ok, wr: wr, pct: n ? done / n * 100 : 0, acc: done ? Math.round(ok / done * 100) : 0 };
+    return { n: n, done: done, ok: ok, wr: wr, pct: n ? done / n * 100 : 0,
+      tries: tries, wrong: wrong, acc: tries ? Math.round((tries - wrong) / tries * 100) : 0 };
   }
   /* 考点目录：题数 / 已答走索引，不造题目行（web656 性能） */
   function tagSubStat(cid) {
-    var acc = { banks: 0, q: 0, done: 0, ok: 0, wr: 0, cats: 0 };
+    var acc = { banks: 0, q: 0, done: 0, ok: 0, wr: 0, cats: 0, tries: 0, wrong: 0 };
     function walk(id) {
       kids(id).forEach(function (k) {
         acc.cats++;
@@ -344,6 +350,7 @@
           dirBanks(k.id).forEach(function (b) {
             var s1 = bankStat(b);
             acc.banks++; acc.q += s1.n; acc.done += s1.done; acc.ok += s1.ok; acc.wr += s1.wr;
+            acc.tries += s1.tries; acc.wrong += s1.wrong;
           });
         }
         walk(k.id);
@@ -354,8 +361,8 @@
       acc.q += s.n; acc.done += s.done;
       walk(cid);
       acc.banks = 0;
-      return acc;
-    } catch (e) { return acc; }
+      return statAcc(acc);
+    } catch (e) { return statAcc(acc); }
   }
   function tagStat(cid) {
     try { if (window.SCM && SCM.tagStatOf) return SCM.tagStatOf(cid) || { n: 0, done: 0 }; } catch (e) {}
@@ -364,13 +371,14 @@
 
   function subStat(cid) {
     if (isTagDir(cid)) { var t0 = tagSubStat(cid); return t0; }
-    var acc = { banks: 0, q: 0, done: 0, ok: 0, wr: 0, cats: 0 };
+    var acc = { banks: 0, q: 0, done: 0, ok: 0, wr: 0, cats: 0, tries: 0, wrong: 0 };
     function walk(id) {
       kids(id).forEach(function (k) {
         acc.cats++;
         dirBanks(k.id).forEach(function (b) {
           var s = bankStat(b);
           acc.banks++; acc.q += s.n; acc.done += s.done; acc.ok += s.ok; acc.wr += s.wr;
+          acc.tries += s.tries; acc.wrong += s.wrong;
         });
         walk(k.id);
       });
@@ -380,9 +388,10 @@
     dirBanks(cid).forEach(function (b) {
       var s = bankStat(b);
       acc.banks++; acc.q += s.n; acc.done += s.done; acc.ok += s.ok; acc.wr += s.wr;
+      acc.tries += s.tries; acc.wrong += s.wrong;
     });
     if (isTagDir(cid)) acc.banks = 0;   /* 标签目录里装的是题目，不是题库 */
-    return acc;
+    return statAcc(acc);
   }
 
   /* ---------- 改数据 ---------- */
@@ -566,8 +575,7 @@
     return '<div class="nb-bspace"></div>'
       + '<div class="nb-bbatch" id="nbBatchBar">'
       + '<div class="bb-txt">已选 <b>' + s.n + '</b> 个题库' + (batCatCount() ? ' · <b>' + batCatCount() + '</b> 个目录' : '') + ' · 共 ' + s.q + ' 题'
-      + '<span class="small muted">单击题库 / 目录选中，双击目录进去接着选，空白处可拉框框选；'
-      + (s.builtin ? '内置题库 ' + s.builtin + ' 个不能删除' : '现在选中的都能删、能移') + '</span></div>'
+      + '<span class="small muted">点条目勾选；双击目录进入' + (s.builtin ? '；内置题库 ' + s.builtin + ' 个不能删除' : '') + '</span></div>'
       + '<div class="bb-btns">'
       + '<button class="btn small" data-act="bAll">全选本页（' + vis + '）</button>'
       + '<button class="btn small" data-act="bInv">反选</button>'
@@ -576,6 +584,23 @@
       + '<button class="btn small" data-act="bExport">导出</button>'
       + '<button class="btn small primary" data-act="batchExit">退出批量</button>'
       + '</div></div>';
+  }
+  /* 批量勾选：原地切类 + 只刷新底部计数，不整页重绘（点一下不会闪） */
+  function batchRowPaint(row, kind, id) {
+    var on = kind === 'cat' ? batSelC(id) : batSel(id);
+    if (row) {
+      row.classList.toggle('nb-on', on);
+      var box = row.querySelector('.nb-box');
+      if (box) box.classList.toggle('on', on);
+    }
+    var bar = document.getElementById('nbBatchBar');
+    if (!bar) return;
+    var s = batStat();
+    var tx = bar.querySelector('.bb-txt');
+    if (tx) tx.innerHTML = '已选 <b>' + s.n + '</b> 个题库' + (batCatCount() ? ' · <b>' + batCatCount() + '</b> 个目录' : '') + ' · 共 ' + s.q + ' 题'
+      + '<span class="small muted">点条目勾选；双击目录进入' + (s.builtin ? '；内置题库 ' + s.builtin + ' 个不能删除' : '') + '</span>';
+    var all = bar.querySelector('[data-act="bAll"]');
+    if (all) all.textContent = '全选本页（' + visibleBanks().length + '）';
   }
 
   /* ---------- 面包屑 / 返回上一级 ---------- */
@@ -608,7 +633,7 @@
       + (crumb ? '在 ' + E(crumb) + '　·　' : '')
       + s.banks + ' 个题库　' + s.q + ' 题　已答 ' + s.done
       + (s.wr ? '　<span class="warn">错题 ' + s.wr + '</span>' : '')
-      + (s.done ? '　正确率 ' + Math.round(s.ok / s.done * 100) + '%' : '')
+      + (s.done ? '　正确率 ' + s.acc + '%' : '')
       + '</div>'
       + '<div class="prog"><i style="width:' + (s.q ? (s.done / s.q * 100).toFixed(1) : 0) + '%"></i></div>'
       + '</div>'
@@ -835,7 +860,7 @@
 
   function toolbarHtml() {
     return '<div class="nb-bar">'
-      + '<input id="nbSearch" class="nb-search" type="search" placeholder="搜索目录 / 题库名（也可以用「目录名 题库名」）" value="' + E(QUERY) + '">'
+      + '<input id="nbSearch" class="nb-search" type="search" placeholder="搜索题库" value="' + E(QUERY) + '">'
       + '<button type="button" class="btn nb-ai-btn' + (AI_STATE.on ? ' primary on' : '') + '" id="nbAi" aria-pressed="' + (AI_STATE.on ? 'true' : 'false') + '" title="'
       + (AI_STATE.on ? '相似度搜索已开 · 点一下关' : '相似度搜索：按题库名 / 目录的字面相似度匹配（不扩展词、不调用 AI）') + '">'
       + '<span aria-hidden="true">✨</span> 相似度</button>'
@@ -852,7 +877,7 @@
 
   function toolsFoldHtml() {
     return '<details class="nb-toolsfold" id="nbToolsFold"' + (TOOLS_OPEN ? ' open' : '') + '>'
-      + '<summary>题库工具<span class="small muted">搜索目录 / 题库名 · 新建分类 · 批量管理</span></summary>'
+      + '<summary>题库工具</summary>'
       + '<div class="nb-tools-body">'
       + toolbarHtml()
       + '<div class="nb-tools-actions">'
@@ -889,7 +914,7 @@
       resumeHtml = '<div class="resume">'
         + '<div class="rinfo">'
         + '<div class="rtitle">' + E(last.bank.title) + (lp ? ' <span class="small muted">' + E(lp) + '</span>' : '') + '</div>'
-        + '<div class="rmeta">上次做到 第 ' + (last.idx + 1) + ' / ' + last.n + ' 题 · 已答 ' + last.done
+        + '<div class="rmeta">已答 ' + last.done
         + ' · 正确率 ' + (last.done ? Math.round(last.ok / last.done * 100) : 0) + '%'
         + (last.ts ? ' · ' + fmtTime(last.ts) : '') + '</div>'
         + '<div class="prog"><i style="width:' + (last.n ? Math.round(last.done / last.n * 100) : 0) + '%"></i></div>'
@@ -914,21 +939,48 @@
         + '<button class="btn primary" data-act="newbank">＋ 新建 / 导入题库</button></div>');
       bentoHtml = '<div class="vbento" id="secBento">'
         + '<div class="vb-card span2 vb-resume">' + res + '</div>'
-        + '<div class="vb-card vb-ring">'
-        + '<div class="ring-wrap">'
-        + '<svg class="ring" viewBox="0 0 44 44" aria-hidden="true">'
-        + '<circle class="rg-bg" cx="22" cy="22" r="18"></circle>'
-        + '<circle class="rg-fg" cx="22" cy="22" r="18" style="--p:' + p + '"></circle>'
-        + '</svg>'
-        + '<div class="vb-ring-n"><b>' + dueN + '</b><span>待复习</span></div>'
-        + '</div>'
-        + '<button class="btn small' + (dueN ? ' primary' : '') + '" data-act="review"' + (dueN ? ' data-n="' + cap + '"' : ' data-n="0"') + '>开始复习</button>'
-        + '</div>'
+        + (function () {
+          /* m24643：每日复习卡——旁边加 ⋯ 更多操作（延后 7 天 / 停止 / 恢复），暂停或延后时给状态文案 */
+          var muted = (typeof window.srsMuted === 'function') && window.srsMuted();
+          var pausedOn = (typeof window.srsPauseOn === 'function') && window.srsPauseOn();
+          var muteTx = (muted && typeof window.srsMutedText === 'function') ? window.srsMutedText() : '';
+          var deferOn = (typeof window.srsDeferOn === 'function') && window.srsDeferOn();
+          return '<div class="vb-card vb-ring' + (muted ? ' muted' : '') + '">'
+            + '<div class="vb-ring-t">每日复习</div>'
+            + '<div class="ring-wrap">'
+            + '<svg class="ring" viewBox="0 0 44 44" aria-hidden="true">'
+            + '<circle class="rg-bg" cx="22" cy="22" r="18"></circle>'
+            + '<circle class="rg-fg" cx="22" cy="22" r="18" style="--p:' + p + '"></circle>'
+            + '</svg>'
+            + '<div class="vb-ring-n"><b>' + dueN + '</b><span>' + (muted ? '已暂停' : '待复习') + '</span></div>'
+            + '</div>'
+            + '<div class="ring-acts">'
+            + '<button class="btn small' + (dueN ? ' primary' : '') + '" data-act="review"' + (dueN ? ' data-n="' + cap + '"' : ' data-n="0"') + '>开始复习</button>'
+            + '<button class="btn small ring-more" data-act="srsmenu" title="每日复习：更多操作" aria-label="每日复习更多操作" aria-haspopup="true">⋯</button>'
+            + '</div>'
+            + '<div class="ring-menu" id="srsMenu" hidden>'
+            + '<div class="ring-pane" id="srsMenuMain">'
+            + '<button class="btn small" data-act="srsdefer-open">延后复习…</button>'
+            + '<button class="btn small" data-act="srspause">' + (pausedOn ? '恢复每日复习' : '停止每日复习') + '</button>'
+            + '</div>'
+            + '<div class="ring-pane" id="srsMenuDays" hidden>'
+            + '<div class="ring-menu-t">延后几天再复习？</div>'
+            + (deferOn ? '<div class="ring-menu-cur">' + E(muteTx) + '</div>' : '')
+            + '<div class="ring-days">'
+            + [1, 3, 7, 14, 30].map(function (d) { return '<button class="btn tiny" data-act="srsdefer" data-d="' + d + '">' + d + ' 天</button>'; }).join('')
+            + '</div>'
+            + (deferOn ? '<button class="btn small ring-cancel" data-act="srsdefer-cancel" title="取消延后，恢复原来的复习排期">取消延后</button>' : '')
+            + '<button class="btn tiny ring-back" data-act="srsdefer-back">‹ 返回</button>'
+            + '</div>'
+            + '</div>'
+            + (muteTx ? '<div class="vb-ring-s small muted">' + E(muteTx) + '</div>' : '')
+            + '</div>';
+        })()
         + '<div class="vb-card vb-today">'
+        + '<div class="vb-today-l">'
         + '<div class="vb-cap">今天</div>'
         + '<div class="vb-big"><b>' + TODAY.dNum + '</b><span>已答</span></div>'
-        + '<div class="vb-line">正确率 <b>' + (TODAY.dNum ? Math.round(TODAY.dOk / TODAY.dNum * 100) : 0) + '%</b></div>'
-        + '<div class="vb-line">近 7 天 <b>' + TODAY.weekN + '</b> 题</div>'
+        + '</div>'
         + '</div>'
         + (function () {
           /* 三种正确率口径：直接从作答记录算，跟「学习统计」页(#/stats)完全同一套，避免首页和统计页对不上 */
@@ -956,8 +1008,8 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
           var bars7 = last7.map(function (c, i) {
             return '<i style="--h:' + Math.max(6, Math.round(c.n / maxN * 100)) + ';--i:' + i + '"></i>';
           }).join('');
-          return '<a class="vb-card span2 vb-dash" href="#/stats" data-act="go" data-hash="#/stats" title="打开学习统计（数据中心）">'
-            + '<div class="vd-hd"><b>学习统计</b><span>数据中心 <i>›</i></span></div>'
+          return '<div class="vb-card span2 vb-dash" data-act="go" data-hash="#/stats" role="link" tabindex="0" title="打开学习统计（数据中心）">'
+            + '<div class="vd-hd"><b>学习统计</b><button type="button" class="btn tiny vd-new" data-act="newbank" title="新建一个自建题库，或从文件 / 文件夹导入题库">＋ 新建 / 导入题库</button><span>数据中心 <i>›</i></span></div>'
             + '<div class="vd-grid">'
             + '<div class="vd-t vd-a"><span class="vd-k">正确率</span>'
             + '<div class="vd-ring" style="--p:' + pct + '"><b>' + pct + '<i>%</i></b></div></div>'
@@ -968,12 +1020,16 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
             + '<b class="vd-n">' + dueN + '</b><span class="vd-sub">张到期</span></div>'
             + '<div class="vd-t vd-d"><span class="vd-k">连续</span>'
             + '<b class="vd-n">' + TODAY.streak + '</b><span class="vd-sub">天</span></div>'
+            + '<div class="vd-t vd-e vd-split" id="vdE">'
+            + '<button type="button" class="vd-half" id="toCards" data-act="go" data-hash="#/cards" title="按考点把题库过一遍，再逐张背；可筛选、搜索、打乱"><span class="vd-k">考点卡</span><span class="vcc-ico">🧠</span></button>'
+            + '<button type="button" class="vd-half" data-act="notes" title="知识点笔记：按学科看 markdown 笔记"><span class="vd-k">笔记</span><span class="vcc-ico">📚</span></button>'
+            + '</div>'
             + '</div>'
           + '<div class="vd-accn" title="最近一次：每道题只算最后一次作答（二刷答对会盖掉之前的错）　按次数：错一次扣一次　首答：第一次做就答对的比例">最近一次 <b>' + pct + '%</b> · 按次数 <b>' + pctTry + '%</b> · 首答 <b>' + pctFirst + '%</b></div>'
-          + '</a>';
+          + '</div>';
         })()
         + '<div class="vb-card span2 vb-heat">'
-        + '<div class="vb-cap">' + hmLabel + '<span class="vb-cap-n">共 ' + hm.total + ' 题 '
+        + '<div class="vb-cap"><span class="vb-cap-n">'
         + '<button class="btn tiny" data-act="go" data-hash="#/cal" title="按月翻页看每天的复习卡片（复习日历）">按月看 ›</button></span></div>'
         + '<div class="hm">' + (cells || '<i class="hm-c" data-l="0"></i>') + '</div>'
         + '<div class="hm-legend"><span class="small muted">少</span>'
@@ -1038,27 +1094,31 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       var sdet = detailsHtml(r.cats, r.banks, true);
       var hasLocal = !!(sic || sdet);
       var aiOn = aiActive();
-      body = toolsFoldHtml()
+      body = '<div id="nbBody">' + toolsFoldHtml()
         + (aiOn ? aiBoxHtml() : '')
         + (hasLocal ? sechead('搜索「' + E(QUERY) + '」的结果') + viewWrap(sic, scr + sbr, sdet)
-          : (aiOn ? '' : '<div class="card"><div class="empty">没找到。可以试试目录名、题库名的一部分，或者用「目录名/题库名」的写法。</div></div>'));
+          : (aiOn ? '' : '<div class="card"><div class="empty">没找到。可以试试目录名、题库名的一部分，或者用「目录名/题库名」的写法。</div></div>'))
+        + '</div>';
     } else {
       var TAGDIR = isTagDir(CUR);                 /* 考点文件夹：里面直接是题目 */
       var dirs = kids(CUR), bs = dirBanks(CUR);
-      var curTitle = CUR ? TITLE(byId(CUR)) : '全部题库';
+      var curTitle = CUR ? TITLE(byId(CUR)) : '';   /* m24643：根目录不显示「全部题库」标题 */
       var smode = bankSortMode();
-      var bsorted = smode.by === 'manual' ? bs.slice().sort(sortBank) : bs;
+      var bsorted = bs;
       var per = homePer();
       var entries = dirs.map(function (c) { return { cat: c }; }).concat(TAGDIR
         ? bsorted.map(function (r) { return { q: r }; })
         : bsorted.map(function (b) { return { bank: b }; }));
       /* 最近添加 / 按名称 / 题目数：目录与题库混排（第 12、13 条）；自定义顺序保持「目录在前」的老手感 */
       if (!TAGDIR) entries = sortMixedEntries(entries);
+      var dateCounts = {};
+      if (!TAGDIR) entries.forEach(function (e) { var dk = dayKey(entryBornAt(e)); dateCounts[dk] = (dateCounts[dk] || 0) + 1; });
+      if (DATE_FILTER) entries = entries.filter(function (e) { return dayKey(entryBornAt(e)) === DATE_FILTER; });
       var pages = Math.max(1, Math.ceil(entries.length / per));
       var page = Math.min(Math.max(1, HOME_PAGE), pages);
       HOME_PAGE = page;
       /* 分组模式：不分页，整份一次画完（组头拼进同一份字符串，不另起容器） */
-      var grouped = !TAGDIR && dateGroupOn();   /* 考点文件夹里是题目，没有「添加日期」可分组 */
+      var grouped = !TAGDIR && dateGroupOn();   /* 考点文件夹里是题目：日期分组在 qDetailsHtml 里做 */
       var pageEntries = grouped ? entries : entries.slice((page - 1) * per, page * per);
       var pdirs = [], pbanks = [];
       pageEntries.forEach(function (e) { if (e.cat) pdirs.push(e.cat); else if (e.bank) pbanks.push(e.bank); });
@@ -1069,11 +1129,11 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       if (grouped) {
         var gs = groupEntries(entries);
         icons = gs.map(function (g) {
-          return grpHeadHtml(g.label, g.list.length)
+          return grpHeadHtml(g.label, g.list.length, g.key)
             + g.list.map(function (e) { return e.cat ? catIconHtml(e.cat) : (e.q ? qIconHtml(e.q) : bankIconHtml(e.bank)); }).join('');
         }).join('');
         rows = gs.map(function (g) {
-          return grpHeadHtml(g.label, g.list.length)
+          return grpHeadHtml(g.label, g.list.length, g.key)
             + g.list.map(function (e) { return e.cat ? catRowHtml(e.cat, false) : (e.q ? qRowHtml(e.q) : bankRowHtml(e.bank, false)); }).join('');
         }).join('');
       } else {
@@ -1082,31 +1142,24 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       }
       var det = TAGDIR ? qDetailsHtml(bsorted) : detailsHtml(pdirs, pbanks, false, grouped);
       var agg = CUR ? subStat(CUR) : null;
-      body = '<div class="nb-treetoggle"><button class="btn small" data-act="expandAll">🗂 目录树</button>'
-        + '<span class="small muted">展开：按「目录 › 子目录 › 题库」看全部</span></div>'
+      body = '<div class="nb-treetoggle"><button class="btn small" data-act="expandAll">🗂 目录</button>'
         + '<div id="nbTree" class="nb-tree"' + (TREE_OPEN ? '' : ' style="display:none"') + '>'
-        + (TREE_OPEN ? '<div class="small muted" style="margin:0 0 6px">点目录名跳过去；点左边的三角展开 / 收起。</div>' + treeHtml() : '')
-        + '</div>'
-        + (tagModeNow()
-          ? '<div class="nb-tagview-bar"><b>🏷 当前方案是「考点分类」</b>'
-            + '<span>考点不是题库：这里永远只列真实题库；考点文件夹在左边侧栏里点开就能刷题。</span></div>'
-          : '')
-        + sechead(E(curTitle), TAGDIR ? false : true)
-        + (TAGDIR ? '<div class="small muted" style="margin:-4px 0 10px">按考点分的方案：这个文件夹里就是题目，点一行直接做（不再有题库这一层）。</div>' : '')
-        + (agg ? '<div class="small muted" style="margin:-4px 0 10px">本目录共 ' + agg.cats + ' 个子目录 · '
-          + (TAGDIR ? (agg.q + ' 道题 · 已答 ' + agg.done) : (agg.banks + ' 个题库 · ' + agg.q + ' 题 · 已答 ' + agg.done)) + '</div>' : '')
+        + (TREE_OPEN ? treeHtml() : '')
+        + '</div></div>'
+        + '<div id="nbBody">'
+        + sechead(E(curTitle), true)
         + (TAGDIR ? '' : toolsFoldHtml())
         + ((icons || det) ? viewWrap(icons, rows, det)
           + (grouped
-            ? '<div class="nb-pager nb-pager-one"><span>共 ' + entries.length + ' 项 · 按添加日期分组（今天 / 昨天 / 本周 / 更早），不分页；关掉「🗓 分组」就回到每页 ' + per + ' 项</span></div>'
+            ? '<div class="nb-pager nb-pager-one"><span>共 ' + entries.length + ' 项</span></div>'
             : (pages > 1
               ? pagerHtml('page', page, pages, entries.length, '项')
-              : '<div class="nb-pager nb-pager-one"><span>共 ' + entries.length + ' 项 · 一页就装下了（超过 ' + per + ' 项会自动分页）</span></div>'))
-          : emptyHint());
+              : '<div class="nb-pager nb-pager-one"><span>共 ' + entries.length + ' 项</span></div>'))
+          : (DATE_FILTER ? '<div class="card"><div class="empty">这一天没有内容</div></div>' : emptyHint()))
+        + '</div>';
     }
 
     return ''
-      + ((typeof window.__dueDiagHtml === 'function') ? window.__dueDiagHtml(dueN) : '')
       + bentoHtml
       + ((typeof firstGuideHtml === 'function') ? firstGuideHtml() : '')
       + ((BATCH || DRAG)
@@ -1117,27 +1170,6 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         + '</div>'
         + '</div>'
         : '')   /* 平时不显示面包屑卡片；只有拖动 / 移动模式才出现（那时需要「放到这里」） */
-      + (CUR ? backBarHtml() : '')
-      + '<div class="toolbar main home-acts">'
-      + '<button class="btn primary" data-act="newbank">＋ 新建 / 导入题库</button>'
-      + (dueN ? '<button class="btn primary" id="toReview" data-act="review" data-n="' + (srsCap && dueN > srsCap ? srsCap : dueN) + '">今日复习 ' + (srsCap && dueN > srsCap ? srsCap + ' / ' + dueN : dueN) + ' 题</button>' : '')
-      + '<button class="btn" id="toRand" data-act="randall">随机抽 30 题</button>'
-      + '</div>'
-      + '<div class="fh-cards">'
-      + '<button class="fh-card" id="toCards" data-act="go" data-hash="#/cards">'
-      + '<span class="fh-ico">🧠</span><span class="fh-t">考点卡</span>'
-      + '<span class="fh-s">按考点把题库过一遍，再逐张背；可筛选、搜索、打乱</span>'
-      + '<span class="fh-go">开始 →</span></button>'
-      + '<button class="fh-card" id="toNotes" data-act="go" data-hash="#/notes">'
-      + '<span class="fh-ico">📚</span><span class="fh-t">知识点笔记</span>'
-      + '<span class="fh-s">' + (function(){try{var n=(window.LECNOTES&&window.LECNOTES.list)?window.LECNOTES.list().length:0;return n?(n+' 条已存 · 可搜索、筛选、批量管理'):'在讲义里找过的知识点会存到这里，可搜索、筛选、批量管理';}catch(e){return '在讲义里找过的知识点会存到这里';}})() + '</span>'
-      + '<span class="fh-go">打开 →</span></button>'
-      + '</div>'
-      + '<div class="home-links">'
-      + '<button class="hlink" onclick="window.LECTURE && LECTURE.overviewAsk()">🧩 知识点总览</button>'
-      + '<button class="hlink" data-act="go" data-hash="#/stats">📊 学习统计</button>'
-      + '<button class="hlink" data-act="help">⌨ 快捷键</button>'
-      + '</div>'
       + chatHomeHtml()   /* AI 对话（chat.js 往这里画）：默认折叠，点开才展开 */
       + body
       + paperSec
@@ -1150,21 +1182,28 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       + '<button class="btn" id="impAll">导入数据（恢复）</button>'
       + '<input type="file" id="impAllFile" accept=".json" style="display:none">'
       + '</div></div>'
-      + '<div id="storeUse" class="small muted" style="margin:10px 2px 0">正在统计占用…</div>'
       + batchBarHtml();
   }
 
   /* 主界面分页条：上一页 / 第 X / Y 页 / 跳到 __ 页 / 下一页 */
   function pagerHtml(kind, page, pages, total, unit) {
     if (!(pages > 1)) return '';
-    var isPaper = kind === 'ppage';
-    var inputId = isPaper ? 'nbPaperPageGo' : 'nbPageGo';
+    var nums = [];
+    function add(n) { if (n >= 1 && n <= pages && nums.indexOf(n) < 0) nums.push(n); }
+    add(1); add(pages);
+    for (var q = page - 2; q <= page + 2; q++) add(q);
+    nums.sort(function (a, b) { return a - b; });
+    var seq = [], prev = 0;
+    nums.forEach(function (n) {
+      if (prev && n - prev > 1) seq.push('<span class="nb-pgdots">…</span>');
+      seq.push('<button class="btn tiny nb-pgno' + (n === page ? ' on' : '') + '" data-act="' + kind + '" data-n="' + n + '">' + n + '</button>');
+      prev = n;
+    });
     return '<div class="nb-pager">'
-      + '<button class="btn tiny" data-act="' + kind + '" data-n="prev"' + (page <= 1 ? ' disabled' : '') + '>‹ 上一页</button>'
-      + '<span>第 ' + page + ' / ' + pages + ' 页 · 共 ' + total + ' ' + unit + '</span>'
-      + '<span class="nb-pagego">跳到 <input class="inp nb-pageinp" id="' + inputId + '" type="number" min="1" max="' + pages + '" value="' + page + '"> 页 '
-      + '<button class="btn tiny" data-act="' + (isPaper ? 'ppagego' : 'pagego') + '">跳</button></span>'
-      + '<button class="btn tiny" data-act="' + kind + '" data-n="next"' + (page >= pages ? ' disabled' : '') + '>下一页 ›</button>'
+      + '<button class="btn tiny" data-act="' + kind + '" data-n="prev"' + (page <= 1 ? ' disabled' : '') + '>‹</button>'
+      + seq.join('')
+      + '<button class="btn tiny" data-act="' + kind + '" data-n="next"' + (page >= pages ? ' disabled' : '') + '>›</button>'
+      + '<span class="nb-pgsum">' + page + ' / ' + pages + ' 页 · 共 ' + total + ' ' + unit + '</span>'
       + '</div>';
   }
 
@@ -1175,8 +1214,8 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   var BSORT_KEY = 'qbank.banksort.v1';
   /* web311：排序从「一个字符串」升级成 { by, dir }（多了升降序和「题目数」）。
      老值 custom / name / recent 读到就映射，老用户不用重设。 */
-  var BSORT_BY = ['manual', 'name', 'added', 'count'];
-  var BSORT_DEF_DIR = { manual: 1, name: 1, added: -1, count: -1 };
+  var BSORT_BY = ['name', 'added', 'count'];
+  var BSORT_DEF_DIR = { name: 1, added: -1, count: -1 };
   function bankSortMode() {
     var raw = '';
     try { raw = localStorage.getItem(BSORT_KEY) || ''; } catch (e) {}
@@ -1188,17 +1227,15 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     }
     if (raw === 'name') return { by: 'name', dir: 1 };
     if (raw === 'recent') return { by: 'added', dir: -1 };
-    return { by: 'manual', dir: 1 };
+    return { by: 'name', dir: 1 };
   }
   function setBankSortMode(by, dir) {
-    if (BSORT_BY.indexOf(by) < 0) by = 'manual';
-    if (by === 'manual') dir = 1;
-    else if (+dir !== 1 && +dir !== -1) dir = BSORT_DEF_DIR[by];
+    if (BSORT_BY.indexOf(by) < 0) by = 'name';
+    if (+dir !== 1 && +dir !== -1) dir = BSORT_DEF_DIR[by];
     try { localStorage.setItem(BSORT_KEY, JSON.stringify({ by: by, dir: dir })); } catch (e) {}
   }
   function bumpBankSortDir() {
     var m = bankSortMode();
-    if (m.by === 'manual') return;
     setBankSortMode(m.by, -m.dir);
   }
   function bankPlainIndex(b) {
@@ -1262,7 +1299,6 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   function sortMixedEntries(list) {
     var m = bankSortMode();
     var arr = list.slice();
-    if (m.by === 'manual') return arr;
     var qm = {}, qk = function (e) { return (e.cat ? 'c:' : 'b:') + (e.cat ? e.cat.id : e.bank.id); };
     if (m.by === 'count') arr.forEach(function (e) { qm[qk(e)] = entryQ(e); });
     arr.sort(function (a, b) {
@@ -1277,19 +1313,15 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   }
   function bankSortHtml() {
     var m = bankSortMode();
-    var L = [['manual', '自定义顺序'], ['name', '按名称'], ['added', '最近添加'], ['count', '题目数']];
-    return '<span class="nb-bsortwrap" title="题库排序方式">排序 '
-      + '<select class="inp nb-bsort" id="bankSortSel">'
+    var L = [['name', '按名称'], ['added', '最近添加'], ['count', '题目数']];
+    return '<span class="nb-bsortwrap" title="排序方式">'
+      + '<span class="nb-bsortlab">排序</span>'
       + L.map(function (x) {
-        return '<option value="' + x[0] + '"' + (m.by === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+        return '<button type="button" class="nb-sortchip' + (m.by === x[0] ? ' on' : '') + '" data-act="bsort" data-v="' + x[0] + '">' + x[1] + '</button>';
       }).join('')
-      + '</select>'
-      + (m.by === 'manual' ? '' :
-        '<button class="btn tiny nb-bsortdir" data-act="bsortdir" title="'
-        + (m.dir < 0 ? '现在是倒序，点一下改成升序' : '现在是升序，点一下改成倒序') + '">'
-        + (m.dir < 0 ? '↓' : '↑') + '</button>')
-      + dateTogHtml()
-      + grpTogHtml()
+      + '<button class="btn tiny nb-bsortdir" data-act="bsortdir" title="'
+      + (m.dir < 0 ? '现在是倒序，点一下改成升序' : '现在是升序，点一下改成倒序') + '">'
+      + (m.dir < 0 ? '↓' : '↑') + '</button>'
       + '</span>';
   }
 
@@ -1314,9 +1346,9 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   }
   function dayOf(b) { return showDate() ? fmtDay(bankBornAt(b)) : ''; }
   function dateTogHtml() {
-    var on = showDate();
-    return '<button class="btn tiny nb-datetog' + (on ? ' on' : '') + '" data-act="showdate" aria-pressed="' + on + '" title="'
-      + (on ? '名字下面显示添加日期，点一下隐藏' : '显示添加日期') + '">📅 日期</button>';
+    var on = !!DATE_FILTER;
+    return '<button class="btn tiny nb-datetog' + (on ? ' on' : '') + '" data-act="datepick" aria-pressed="' + on + '" title="选择日期">'
+      + (on ? dayKeyLabel(DATE_FILTER) : '📅 日期') + '</button>';
   }
 
   /* ---------- 7.1c 按添加日期分组（web315） ----------
@@ -1324,42 +1356,66 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
      分组时**不分页**：先按 homePer() 切页再分组，「今天 / 昨天 / 本周 / 更早」会被页边切碎、
      页码也对不上，所以分组模式下整份一次画完（首页条目一般几十个，画得动）。 */
   var GRP_KEY = 'qbank.dategroup.v1';
-  var GRP_LABEL = { today: '今天', yday: '昨天', week: '本周', old: '更早' };
-  var GRP_ORDER = ['today', 'yday', 'week', 'old'];
   function dateGroupOn() {
     var v = '';
     try { v = localStorage.getItem(GRP_KEY) || ''; } catch (e) {}
     return v === '1';
   }
   function setDateGroup(on) { try { localStorage.setItem(GRP_KEY, on ? '1' : '0'); } catch (e) {} }
-  /* 合成时间（< 2024-07-03，bankBornAt 给老数据折算的那一档）不认识，一律算「更早」 */
-  function dayBucket(ts, t0) {
+  var DATE_FILTER = '';
+  var DATE_PICK = false;
+  function p2(x) { return ('0' + x).slice(-2); }
+  /* 合成时间（< 2024-07-03，bankBornAt 给老数据折算的那一档）不认识，一律归「更早」 */
+  function dayKey(ts) {
     ts = +ts || 0;
     if (!ts || ts < 1720000000000) return 'old';
-    if (ts >= t0) return 'today';
-    if (ts >= t0 - 86400000) return 'yday';
-    if (ts >= t0 - 6 * 86400000) return 'week';
-    return 'old';
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
   }
+  function dayKeyLabel(k) {
+    if (k === 'old') return '更早';
+    var a = String(k).split('-'), y = +a[0], m = +a[1], dd = +a[2], ny = new Date().getFullYear();
+    return (y === ny ? '' : y + '年') + m + '月' + dd + '日';
+  }
+  function datePickHtml(counts) {
+    counts = counts || {};
+    var keys = Object.keys(counts).filter(function (k) { return counts[k] > 0; });
+    keys.sort(function (a, b) { if (a === 'old') return 1; if (b === 'old') return -1; return a < b ? 1 : (a > b ? -1 : 0); });
+    var rows = keys.map(function (k) {
+      return '<tr><td><button type="button" class="btn tiny nbd-pick' + (DATE_FILTER === k ? ' on' : '') + '" data-act="dateset" data-v="' + E(k) + '">' + dayKeyLabel(k) + '</button></td><td class="num">' + counts[k] + '</td></tr>';
+    }).join('');
+    return '<div class="nb-datepick"><table class="nb-dtable"><thead><tr><th>日期</th><th>数量</th></tr></thead><tbody>'
+      + (rows || '<tr><td colspan="2" class="small muted">没有日期</td></tr>')
+      + '</tbody></table>'
+      + '<button type="button" class="btn tiny nbd-all' + (DATE_FILTER ? '' : ' on') + '" data-act="dateset" data-v="">全部</button></div>';
+  }
+  function dayBucket(ts, t0) { return dayKey(ts); }
   function todayZero() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function groupEntries(entries) {
-    var t0 = todayZero(), m = {};
+    var m = {}, ks = [];
     entries.forEach(function (e) {
-      var k = dayBucket(entryBornAt(e), t0);
-      (m[k] || (m[k] = [])).push(e);
+      var k = dayKey(entryBornAt(e));
+      if (!m[k]) { m[k] = []; ks.push(k); }
+      m[k].push(e);
     });
-    return GRP_ORDER.filter(function (k) { return m[k] && m[k].length; })
-      .map(function (k) { return { key: k, label: GRP_LABEL[k], list: m[k] }; });
+    ks.sort(function (a, b) { if (a === 'old') return 1; if (b === 'old') return -1; return a < b ? 1 : (a > b ? -1 : 0); });
+    return ks.map(function (k) { return { key: k, label: dayKeyLabel(k), list: m[k] }; });
+  }
+  /* 日期小方块：仿「复习日历」的格子（上面月份、下面日） */
+  function dayCalHtml(k) {
+    if (k === 'old') return '<span class="nb-gcal nb-gcal-old"><i class="ngc-m">更早</i><i class="ngc-d">…</i></span>';
+    var a = String(k).split('-'), y = +a[0], m = +a[1], dd = +a[2], ny = (new Date()).getFullYear();
+    return '<span class="nb-gcal" title="' + E(dayKeyLabel(k)) + '"><i class="ngc-m">' + (y === ny ? '' : y + '年') + m + '月</i><i class="ngc-d">' + dd + '</i></span>';
   }
   /* 组头：图标视图是跨整行的格子（grid-column:1/-1），列表视图是普通块 */
-  function grpHeadHtml(label, n) {
-    return '<div class="nb-ghead"><span>' + label + '</span><em>' + n + ' 项</em></div>';
+  function grpHeadHtml(label, n, key) {
+    return '<div class="nb-ghead">' + (key ? dayCalHtml(key) : '') + '<span class="ngc-l">' + label + '</span><em>' + n + ' 项</em></div>';
   }
   function grpTogHtml() {
     var on = dateGroupOn();
     return '<button class="btn tiny nb-grptog' + (on ? ' on' : '') + '" data-act="dategroup" aria-pressed="' + on + '" title="'
-      + (on ? '正在按添加日期分组（今天 / 昨天 / 本周 / 更早），分组时不分页；点一下关掉' : '按添加日期分组（今天 / 昨天 / 本周 / 更早），分组时不分页')
-      + '">🗓 分组</button>';
+      + (on ? '现在是日期模式：点一下退出' : '按日期分组看（像复习日历那样一天一天）')
+      + '">📅 日期</button>';
   }
 
   /* 目录树（侧边/顶部折叠）：整个分类结构一次看全 */
@@ -1372,10 +1428,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   var VIEW_TYPES = ['icon', 'list', 'details'];
   var ICON_SIZES = ['xl', 'lg', 'md', 'sm'];
   function viewMode() {
-    var v = '';
-    try { v = localStorage.getItem(VIEW_KEY) || ''; } catch (e) {}
-    if (v === 'cards' || v === 'lg' || v === 'md' || v === 'sm') v = 'icon';   /* 老数据：以前那几档卡片 */
-    return VIEW_TYPES.indexOf(v) >= 0 ? v : 'icon';
+    return 'details';
   }
   function setViewMode(m) {
     try { localStorage.setItem(VIEW_KEY, VIEW_TYPES.indexOf(m) >= 0 ? m : 'icon'); } catch (e) {}
@@ -1388,40 +1441,31 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   function setIconSize(m) {
     try { localStorage.setItem(SIZE_KEY, ICON_SIZES.indexOf(m) >= 0 ? m : 'md'); } catch (e) {}
   }
-  /* 图标越大，一页放的越少（列表 / 详细信息维持 10 行） */
+  /* 每页条目数 */
   function homePer() {
-    if (viewMode() !== 'icon') return 10;
-    var s = iconSize();
-    return s === 'xl' ? 6 : s === 'lg' ? 8 : s === 'sm' ? 16 : 10;
+    return 50;
   }
-  /* 详细信息表格的排序：点表头切列 / 升降序 */
+  /* 详细信息表格的排序：点表头切列 / 升降序（顶部排序胶囊与表头共用这一份状态，刷新也记住） */
   var DETAIL_SORT = { key: 'name', dir: 1 };
+  (function () {
+    var m = bankSortMode();
+    if (m.by === 'added') { DETAIL_SORT.key = 'at'; DETAIL_SORT.dir = m.dir; }
+    else if (m.by === 'count') { DETAIL_SORT.key = 'q'; DETAIL_SORT.dir = m.dir; }
+    else { DETAIL_SORT.key = 'name'; DETAIL_SORT.dir = m.dir; }
+  })();
   function sortDetail(key) {
     if (DETAIL_SORT.key === key) DETAIL_SORT.dir = -DETAIL_SORT.dir;
     else { DETAIL_SORT.key = key; DETAIL_SORT.dir = 1; }
+    if (key === 'name' || key === 'at' || key === 'q') {
+      setBankSortMode(key === 'at' ? 'added' : (key === 'q' ? 'count' : 'name'), DETAIL_SORT.dir);
+    }
   }
   function viewToggleHtml() {
-    var v = viewMode();
-    var T = [
-      ['icon', '图标（像访达：图标在上、名字在下）', '▦'],
-      ['list', '列表（紧凑，一条一行）', '☰'],
-      ['details', '详细信息（表格，点表头排序）', '▤']
-    ];
-    var view = '<div class="nb-view" role="group" aria-label="视图切换">' + T.map(function (x) {
-      return '<button class="vb' + (v === x[0] ? ' on' : '') + '" data-act="view" data-v="' + x[0] + '" aria-pressed="' + (v === x[0]) + '" title="' + x[1] + '">' + x[2] + '</button>';
-    }).join('') + '</div>';
-    /* 图标大小只在「图标」视图下出现（跟资源管理器一样） */
-    if (v !== 'icon') return view;
-    var cur = iconSize();
-    var M = [['xl', '超大', 'sq sq-xl'], ['lg', '大', 'sq sq-lg'], ['md', '中', 'sq sq-md'], ['sm', '小', 'sq sq-sm']];
-    return '<span class="nb-vwrap">' + view + '<span class="nb-isize" role="group" aria-label="图标大小">' + M.map(function (x) {
-      return '<button class="vb' + (cur === x[0] ? ' on' : '') + '" data-act="isize" data-v="' + x[0] + '" aria-pressed="' + (cur === x[0]) + '" title="图标大小：' + x[1] + '"><i class="' + x[2] + '"></i></button>';
-    }).join('') + '</span></span>';
+    return '';
   }
   function sechead(title, withChat) {
-    return '<div class="sechead"><h2 class="sec">' + title + '</h2>'
-      + (withChat ? '<button class="btn small" data-act="chatAll" title="把当前目录（含子目录）的题库都加进 AI 对话">💬 全部加进对话</button>' : '')
-      + (withChat ? '<button class="btn small" data-act="mergebanks" title="把几个题库合成一个（同一道题只留一份；作答 / 收藏 / 解析 / 口诀跟着题一起搬）">⇄ 合并题库</button>' : '')
+    return '<div class="sechead">' + (title ? '<h2 class="sec">' + title + '</h2>' : '')
+      + (withChat ? grpTogHtml() : '')
       + bankSortHtml() + viewToggleHtml() + '</div>';
   }
   /* 完成率小圆圈：≥90% 绿、60–90% 红橙、<60% 红（列表/图标视图共用） */
@@ -1532,7 +1576,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       + '<span class="nb-iname">' + E(TITLE(c)) + '</span>'
       + '<span class="nb-imeta">' + (isTagDir(c.id) ? (s.q + ' 题 · 已答 ' + s.done) : (s.banks + ' 个库 · ' + s.q + ' 题')) + '</span>'
       + '<span class="nb-ibar"><i style="width:' + (s.q ? (s.done / s.q * 100).toFixed(1) : 0) + '%"></i></span>'
-      + (batOn() ? '' : '<button class="nb-more" data-act="menu" data-id="' + E(c.id) + '" title="更多：打开 / 重命名 / 移动 / AI 分析 / 删除…">⋯</button>')
+      + (batOn() ? '' : '<button class="nb-more" data-act="menu" data-id="' + E(c.id) + '" title="更多：重命名 / 移动 / 删除…">⋯</button>')
       + '</div>';
   }
   function bankIconHtml(b) {
@@ -1555,7 +1599,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     (dirs || []).forEach(function (c) {
       var s = subStat(c.id);
       items.push({ kind: 'dir', id: c.id, name: TITLE(c), type: '目录', at: catBornAt(c),
-        q: s.q, done: s.done, acc: s.done ? Math.round(s.ok / s.done * 100) : 0, wr: s.wr,
+        q: s.q, done: s.done, acc: s.acc || 0, wr: s.wr,
         crumb: inSearch ? pathOf(c.parent || null).map(TITLE).join(' › ') : '' });
     });
     (banks || []).forEach(function (b) {
@@ -1576,6 +1620,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     var items = detailItems(dirs, banks, inSearch);
     if (!items.length) return '';
     var S = DETAIL_SORT;
+    var showAt = !!grouped;
     function th(key, label) {
       var on = S.key === key;
       return '<th class="c-' + key + (on ? ' on' : '') + '" data-act="sort" data-v="' + key + '" title="点一下按「' + label + '」排序（再点一下倒过来）">'
@@ -1595,11 +1640,11 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         ? ('<i class="nb-ring" style="--p:' + _pct.toFixed(1) + '%;--qc:' + _qc + '"'
           + ' title="已做 ' + _d + ' / 共 ' + _n + ' 题' + (_n > _d ? '（还差 ' + (_n - _d) + ' 题）' : '（全部做完了）') + '"></i>')
         : '';
+      var chk = (batOn() || chatSelOn()) ? ('<span class="nb-box' + (on ? ' on' : '') + '" aria-hidden="true"></span>') : '';
       return '<tr class="nb-drow nb-' + it.kind + (on ? ' nb-on' : '') + '" ' + attr + ' draggable="true">'
-        + '<td class="nb-dname"><span class="nb-dic">' + (it.kind === 'dir' ? ICON_FOLDER : ICON_BANK) + '</span>'
+        + '<td class="nb-dname">' + chk + '<span class="nb-dic">' + (it.kind === 'dir' ? ICON_FOLDER : ICON_BANK) + '</span>'
         + '<span class="nb-dtext">' + _ring + E(it.name) + (it.crumb ? '<span class="small muted">　在 ' + E(it.crumb) + '</span>' : '') + '</span></td>'
-        + '<td class="c-type small muted">' + it.type + '</td>'
-        + '<td class="c-at nb-ddate small muted">' + (fmtDay(it.at) || '—') + '</td>'
+        + (showAt ? '<td class="c-at nb-ddate small muted">' + (fmtDay(it.at) || '—') + '</td>' : '')
         + '<td class="c-q num">' + it.q + '</td>'
         + '<td class="c-done num">' + (_n ? ('<b class="nb-dn">' + _d + '/' + _n + '</b>' + (_n > _d ? ' <i class="nb-left">差 ' + (_n - _d) + '</i>' : '')) : it.done) + '</td>'
         + '<td class="c-acc num">' + (it.done ? it.acc + '%' : '—') + '</td>'
@@ -1610,21 +1655,22 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     var rows;
     if (grouped) {
       /* 分组行用合并单元格，不额外加容器；组内顺序沿用当前 DETAIL_SORT */
-      var t0 = todayZero(), gm = {}, gorder = [];
+      var gm = {}, gkeys = [];
       items.forEach(function (it) {
-        var k = dayBucket(it.at, t0);
-        if (!gm[k]) { gm[k] = []; gorder.push(k); }
+        var k = dayKey(it.at);
+        if (!gm[k]) { gm[k] = []; gkeys.push(k); }
         gm[k].push(it);
       });
-      rows = GRP_ORDER.filter(function (k) { return gm[k] && gm[k].length; }).map(function (k) {
-        return '<tr class="nb-grow"><td colspan="8">' + GRP_LABEL[k] + ' · ' + gm[k].length + ' 项</td></tr>'
+      gkeys.sort(function (a, b) { if (a === 'old') return 1; if (b === 'old') return -1; return a < b ? 1 : (a > b ? -1 : 0); });
+      rows = gkeys.map(function (k) {
+        return '<tr class="nb-grow"><td colspan="' + (showAt ? 7 : 6) + '"><span class="nb-growin">' + dayCalHtml(k) + '<span class="ngc-l">' + dayKeyLabel(k) + '</span><em>' + gm[k].length + ' 项</em></span></td></tr>'
           + gm[k].map(rowOf).join('');
       }).join('');
     } else {
       rows = items.map(rowOf).join('');
     }
     return '<table class="nb-table"><thead><tr>'
-      + th('name', '名称') + th('type', '类型') + th('at', '添加时间') + th('q', '题目数') + th('done', '已答') + th('acc', '正确率') + th('wr', '错题')
+      + th('name', '名称') + (showAt ? th('at', '添加时间') : '') + th('q', '题目数') + th('done', '已答') + th('acc', '正确率') + th('wr', '错题')
       + '<th class="c-acts">操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
@@ -1632,6 +1678,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   function qDetailsHtml(rows) {
     if (!rows || !rows.length) return '';
     var S = DETAIL_SORT || { key: 'at', dir: -1 };
+    var grouped = dateGroupOn();
     function th(key, label) {
       var on = S.key === key;
       return '<th class="' + (on ? 'on' : '') + '" data-act="sort" data-v="' + key + '" title="点一下按「' + label + '」排序（再点一下倒过来）">'
@@ -1643,12 +1690,26 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       var done = !!(a && !a.redo);
       var q = (r.virtualQ && r.virtualQ.qid) || '';
       return {
-        id: r.id, key: k, name: (r.title || '').replace(/\s+/g, ' ').trim() || ('题目 ' + q),
+        id: r.id, key: k, at: +r.at || 0, q: q, name: (r.title || '').replace(/\s+/g, ' ').trim() || ('题目 ' + q),
         bank: r.bankName || '', done: done ? 1 : 0,
         ok: done && a.ok ? 1 : 0, wrong: (a && a.wrong) || 0
       };
     });
-    var list = items.map(function (it) {
+    var dir = S.dir > 0 ? 1 : -1;
+    items.sort(function (x, y) {
+      var v = 0;
+      if (S.key === 'name') v = String(x.name).localeCompare(String(y.name), 'zh');
+      else if (S.key === 'at') v = (x.at || 0) - (y.at || 0);
+      else if (S.key === 'done') v = x.done - y.done;
+      else if (S.key === 'wr') v = x.wrong - y.wrong;
+      else if (S.key === 'acc') {
+        var ax = x.done ? x.ok / Math.max(1, x.ok + x.wrong) : -1;
+        var ay = y.done ? y.ok / Math.max(1, y.ok + y.wrong) : -1;
+        v = ax - ay;
+      }
+      return (v * dir) || String(x.name).localeCompare(String(y.name), 'zh');
+    });
+    function row(it) {
       var mark = !it.done ? '·' : (it.ok ? '✔' : '✘');
       return '<tr class="nb-drow nb-q' + (it.wrong ? ' nb-on' : '') + '" data-tgq="' + E(it.id) + '" draggable="false">'
         + '<td class="nb-dname"><span class="nb-dic nb-dmark">' + mark + '</span>'
@@ -1658,9 +1719,26 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         + '<td class="c-wr num">' + (it.wrong || '—') + '</td>'
         + '<td class="nb-dacts c-acts"><button class="btn tiny primary" data-tgq="' + E(it.id) + '">' + (it.done ? '再做' : '做这题') + '</button></td>'
         + '</tr>';
-    }).join('');
+    }
+    var list;
+    if (grouped) {
+      var gs = [], byK = {};
+      items.forEach(function (it) {
+        var k = dayKey(it.at);
+        if (!byK[k]) { byK[k] = { key: k, list: [] }; gs.push(byK[k]); }
+        byK[k].list.push(it);
+      });
+      gs.sort(function (a, b) { if (a.key === 'old') return 1; if (b.key === 'old') return -1; return a.key < b.key ? 1 : (a.key > b.key ? -1 : 0); });
+      list = gs.map(function (g) {
+        return '<tr class="nb-grow"><td colspan="6"><span class="nb-growin">'
+          + dayCalHtml(g.key) + '<span class="ngc-l">' + dayKeyLabel(g.key) + '</span><em>' + g.list.length + ' 项</em></span></td></tr>'
+          + g.list.map(row).join('');
+      }).join('');
+    } else {
+      list = items.map(row).join('');
+    }
     return '<table class="nb-table nb-qtable"><thead><tr>'
-      + th('name', '题目') + '<th>来源题库</th><th>状态</th><th class="num">错</th><th>操作</th>'
+      + th('name', '题目') + '<th class="c-bank">来源题库</th><th class="c-state">状态</th><th class="num">错</th><th class="c-acts">操作</th>'
       + '</tr></thead><tbody>' + list + '</tbody></table>';
   }
 
@@ -1681,6 +1759,8 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     try { localStorage.setItem(CHATOPEN_KEY, v ? '1' : '0'); } catch (e) {}
   }
   function chatHomeHtml() {
+    /* m26462：主页隐藏 AI 对话（chat.js 与其它入口保留，window.__CHAT_HOME_SHOW=true 可恢复） */
+    if (!window.__CHAT_HOME_SHOW) return '';
     var on = chatOpen();
     return '<div class="chat-home' + (on ? ' on' : '') + '" id="chatHomeWrap">'
       + '<button class="chat-home-head" data-act="chatToggle" aria-expanded="' + (on ? 'true' : 'false') + '">'
@@ -1703,22 +1783,25 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     return '<div class="nb-backbar">'
       + '<button class="btn small" data-act="up" title="回到上一层">\u2039 返回</button>'
       + '<button class="btn small" data-act="homeup" title="回到最外层（根目录）">\u2302 根目录</button>'
-      + '<button class="btn small" data-act="expandAll" title="展开 / 收起目录树">\ud83d\uddc2 目录树</button>'
+      + '<button class="btn small" data-act="expandAll" title="展开 / 收起目录">\ud83d\uddc2 目录</button>'
       + '<span class="nb-backpath" title="' + hEscape(full) + '">' + hEscape(full) + '</span>'
       + '</div>';
   }
   var TREE_CLOSED_KEY = 'qbank.tree.closed.v1';
   function treeClosed() { try { return JSON.parse(localStorage.getItem(TREE_CLOSED_KEY) || '[]') || []; } catch (e) { return []; } }
+  /* m24643：目录默认全部收起——只记「已经手动点开」的目录；老 key 保留不动 */
+  var TREE_OPEN_KEY = 'qbank.tree.open.v1';
+  function treeOpened() { try { var a = JSON.parse(localStorage.getItem(TREE_OPEN_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function treeCount(id) {
     var n = dirBanks(id).length, sub = kids(id).length;
     return (sub ? sub + ' 子目录 · ' : '') + n + ' 题库';
   }
   function treeHtml() {
     ensure();
-    var closed = treeClosed();
+    var opened = treeOpened();
     function node(c) {
       var kk = kids(c.id);
-      var open = closed.indexOf(c.id) < 0;
+      var open = opened.indexOf(c.id) >= 0;
       var h = '<div class="nt2-n' + (CUR === c.id ? ' on' : '') + '" data-tn="' + E(c.id) + '">'
         + '<div class="nt2-r">'
         + (kk.length
@@ -1752,14 +1835,15 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       if (!b) return;
       e.preventDefault(); e.stopPropagation();
       var id = b.getAttribute('data-trc');
-      var arr = treeClosed(), i = arr.indexOf(id);
-      if (i < 0) arr.push(id); else arr.splice(i, 1);
-      try { localStorage.setItem(TREE_CLOSED_KEY, JSON.stringify(arr)); } catch (er) {}
+      var arr = treeOpened(), i = arr.indexOf(id);
+      var willOpen = i < 0;
+      if (willOpen) arr.push(id); else arr.splice(i, 1);
+      try { localStorage.setItem(TREE_OPEN_KEY, JSON.stringify(arr)); } catch (er) {}
       var host = b.closest('.nt2-n');
       var k = host && host.querySelector(':scope > .nt2-k');
-      if (k) { k.hidden = i < 0 ? true : false; }
-      b.classList.toggle('open', !(k && k.hidden));
-      b.setAttribute('aria-expanded', String(!(k && k.hidden)));
+      if (k) { k.hidden = !willOpen; }
+      b.classList.toggle('open', willOpen);
+      b.setAttribute('aria-expanded', String(willOpen));
     }, true);
     document.addEventListener('input', function (e) {
       if (!e.target || e.target.id !== 'nbTreeQ') return;
@@ -1806,11 +1890,17 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         CUR = (stored && typeof stored.id === 'string') ? stored.id : null;
       } catch (e) { CUR = null; }
       CUR_SET = true;
-      /* 刷新后停在考点文件夹里：把树也切成考点树，否则这个目录「不存在」→ 打不开 */
+      /* m24643：考点方案固定用考点树（进来先显示考点目录，点考点才显示题目）；
+         上次停在某个考点文件夹里的存档会一进来就直接摊开题目，这里把它退回到上一层。 */
       try {
-        if (CUR && tagModeNow() && /^(tgcat:|tgb:)/.test(CUR) && !window.__CAT_TAGVIEW) {
-          window.__CAT_TAGVIEW = true; CAT = null; ensure();
-        } else if (CUR && !/^(tgcat:|tgb:)/.test(CUR) && window.__CAT_TAGVIEW) {
+        if (tagModeNow()) {
+          if (!window.__CAT_TAGVIEW) { window.__CAT_TAGVIEW = true; CAT = null; }
+          ensure();
+          if (CUR && /^(tgcat:|tgb:)/.test(CUR)) {
+            CUR = null;
+            try { localStorage.removeItem(CUR_KEY); } catch (eRM) {}
+          }
+        } else if (window.__CAT_TAGVIEW) {
           window.__CAT_TAGVIEW = false; CAT = null; ensure();
         }
       } catch (eTV2) {}
@@ -1820,6 +1910,23 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     var holder = document.createElement('div');
     holder.id = 'nbHome';
     holder.innerHTML = homeHtml();
+    /* 刷新后直接停在考点文件夹（tgcat:）时：首屏题库/标签索引可能还没到位
+       （banksSig 有 300ms 记忆），会误判成「这个目录还是空的」；
+       等一拍索引就绪再重画一次（只补这一下，画出来就停）。 */
+    try {
+      if (CUR && isTagDir(CUR) && !((dirBanks(CUR) || []).length)) {
+        var _tg0 = String(CUR), _tgtry = 0;
+        var _tgtimer = setInterval(function () {
+          _tgtry++;
+          var still = false, ok = false;
+          try { still = (CUR === _tg0 && isTagDir(_tg0)); ok = still && ((dirBanks(_tg0) || []).length > 0); } catch (eTG) {}
+          if (!still || ok || _tgtry >= 13) {
+            clearInterval(_tgtimer);
+            if (ok) { try { repaintKeepY(); } catch (eTG2) {} }
+          }
+        }, 300);
+      }
+    } catch (eTG0) {}
     hero.parentNode.insertBefore(holder, hero);
     hookHome();
     /* 旧的平铺列表 / 常用按钮行 / 我的题库标题 / 空状态，全部撤掉 */
@@ -1839,14 +1946,6 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       if (c.querySelector('#expAll') || c.querySelector('#impAll')) spare.push(c);
     });
     spare.forEach(function (c) { c.remove(); });
-    /* 没有 #storeUse（app.js 那行被删了）就补一个，paintStorageUse() 要往里写占用 */
-    if (typeof paintStorageUse === 'function' && !document.getElementById('storeUse')) {
-      var su = document.createElement('div');
-      su.id = 'storeUse';
-      su.className = 'small muted';
-      su.style.margin = '10px 2px 0';
-      holder.appendChild(su);
-    }
     bind(holder);
     if (SEARCH_FOCUS) {
       var sf = holder.querySelector('#nbSearch');
@@ -1860,6 +1959,8 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     if (typeof BF !== 'undefined' && BF.boot) BF.boot();
     /* AI 对话（chat.js）：主页每次重画后把对话卡片挂回来（对话记录 / 附件在 chat.js 里自己记着） */
     try { if (window.CHAT && CHAT.mountHome) CHAT.mountHome(holder); } catch (e) {}
+    /* m27006：主页顶部不显示「已答 / 总题数」数字（进答题页时 app.js 会恢复显示） */
+    try { var statEl = document.getElementById('stat'); if (statEl) { statEl.textContent = ''; statEl.style.display = 'none'; } } catch (eS) {}
   }
 
   /* ---------- 事件绑定（都在 holder 内，重渲染后重新绑一次） ---------- */
@@ -1960,7 +2061,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         /* 移动模式：点目录行 = 放进这个目录（目录树里的行除外，那是导航） */
         if (DRAG && !inTree) { dropInto(row.dataset.trow); return; }
         /* 批量模式：列表里的目录行也是「单击选中」（目录树 #nbTree 里的行除外，那是导航） */
-        if (BATCH && row.dataset.trow && !inTree) { batToggleC(row.dataset.trow); repaint(); return; }
+        if (BATCH && row.dataset.trow && !inTree) { batToggleC(row.dataset.trow); batchRowPaint(row, 'cat', row.dataset.trow); return; }
         openDir(row.dataset.trow, inTree ? 'tree' : undefined);
       };
     });
@@ -1977,7 +2078,11 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
           return;
         }
         var act = e.target.closest ? e.target.closest('[data-act="open"]') : null;
-        if (act && tree.contains(act) && act.dataset.id !== undefined) { openDir(act.dataset.id, 'tree'); }
+        if (act && tree.contains(act) && act.dataset.id !== undefined && !act.onclick) {
+          var tid = act.dataset.id;
+          if (tid && /^(tgcat:|tbs:|tbc:)/.test(String(tid)) && window.SIDE && typeof window.SIDE.openTagFolder === 'function' && window.SIDE.openTagFolder(tid)) return;
+          openDir(tid, 'tree');
+        }
       });
     }
     /* 兜底：万一还有别处（例如 app.js 自己那版首页）渲染出 data-start / data-delpaper 的按钮，
@@ -2014,7 +2119,7 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     if (imA && imF && !imA.onclick) imA.onclick = function () { imF.click(); };
     if (imF && !imF.onchange && typeof importAllData === 'function') imF.onchange = function (e) { importAllData(e); };
     /* 双击 / 单击卡片：进入目录、开始刷题 */
-    host.querySelectorAll('.nb-dir').forEach(function (row) {
+    host.querySelectorAll('.nb-dir:not(.nb-drow)').forEach(function (row) {
       row.addEventListener('dblclick', function () { if (!DRAG) openDir(row.dataset.cat); });
       row.addEventListener('click', function (e) {
         if (e.target.closest('[data-act]')) return;
@@ -2023,21 +2128,21 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         /* 移动模式：点目录 = 放进这个目录（长按选中之后，「拖进分类」在触屏上就靠这一下） */
         if (DRAG) { e.preventDefault(); dropInto(row.dataset.cat); return; }
         /* 批量模式：单击 = 选中这个目录，双击才是进去（跟资源管理器一样） */
-        if (BATCH) { batToggleC(row.dataset.cat); repaint(); return; }
+        if (BATCH) { batToggleC(row.dataset.cat); batchRowPaint(row, 'cat', row.dataset.cat); return; }
         openDir(row.dataset.cat);
       });
     });
-    host.querySelectorAll('.nb-bank').forEach(function (row) {
+    host.querySelectorAll('.nb-bank:not(.nb-drow)').forEach(function (row) {
       row.addEventListener('dblclick', function () {
         if (DRAG) return;
-        if (BATCH) { batToggle(row.dataset.bank); repaint(); return; }
+        if (BATCH) { batToggle(row.dataset.bank); batchRowPaint(row, 'bank', row.dataset.bank); return; }
         startBankWrapped(row.dataset.bank);
       });
       row.addEventListener('click', function (e) {
         if (e.target.closest('[data-act]')) return;
         if (e.detail > 1) return;
         if (DRAG) { T('移动模式：点目录卡片放进它，或点上面的「放到这里」选目标'); return; }
-        if (BATCH) { batToggle(row.dataset.bank); repaint(); return; }   // 批量模式下点卡片 = 选中 / 取消
+        if (BATCH) { batToggle(row.dataset.bank); batchRowPaint(row, 'bank', row.dataset.bank); return; }   // 批量模式下点卡片 = 选中 / 取消
         if (dragSticky()) return;
         startBankWrapped(row.dataset.bank);
       });
@@ -2056,7 +2161,12 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
           else T('移动模式：点目录行放进它，或点上面的「放到这里」选目标目录');
           return;
         }
-        if (BATCH) { if (ref.kind === 'cat') batToggleC(ref.id); else batToggle(ref.id); repaint(); return; }
+        if (BATCH) {
+          if (e.detail > 1) return;
+          if (ref.kind === 'cat') batToggleC(ref.id); else batToggle(ref.id);
+          batchRowPaint(row, ref.kind, ref.id);
+          return;
+        }
         if (ref.kind === 'cat') openDir(ref.id); else startBankWrapped(ref.id);
       });
     });
@@ -2112,10 +2222,9 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
        否则考点目录不在「真实题库树」里，点开只剩一个空壳（用户报的「只有文件夹和数量，里面打不开」）。 */
     try {
       if (tagModeNow()) {
-        var tid0 = String(id == null ? '' : id);
-        var wantTag = /^(tgcat:|tgb:)/.test(tid0);
-        if (wantTag && !window.__CAT_TAGVIEW) { window.__CAT_TAGVIEW = true; CAT = null; }
-        else if (!wantTag && !tid0 && window.__CAT_TAGVIEW) { window.__CAT_TAGVIEW = false; CAT = null; }
+        /* m24643：考点 / 系统方案固定用考点树——点考点文件夹要能点开看到里面的题目，
+           不能退回「真实题库树」变成只有文件夹数量的空壳 */
+        if (!window.__CAT_TAGVIEW) { window.__CAT_TAGVIEW = true; CAT = null; }
       }
     } catch (eTV) {}
     ensure();
@@ -2130,17 +2239,22 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     var y0 = 0;
     try { y0 = window.scrollY || window.pageYOffset || 0; } catch (eY) {}
     if (from === 'tree') TREE_OPEN = true;    /* 点进文件夹后目录树保持展开：页面一点不动 */
+    var view = document.getElementById('view');
+    var h0 = view ? (view.offsetHeight || 0) : 0;
+    if (view && h0) view.style.minHeight = h0 + 'px';   /* 先撑住容器高度，避免重画瞬间滚动位置被夹回、闪一下 */
     repaint();
     try { syncBackFab(); } catch (eF2) {}
     /* 点完树里那一行，按钮节点已经没了；不 blur 的话焦点掉到 body 上，
        手机上一按空格 / 一滑就整页乱跑 */
     try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (eB) {}
+    try { window.scrollTo(0, y0); } catch (eS) {}
     try {
       requestAnimationFrame(function () {
+        if (view) view.style.minHeight = '';
         var max = Math.max(0, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0));
         window.scrollTo(0, Math.min(y0, max));
       });
-    } catch (eS) {}
+    } catch (eS2) {}
   }
 
   /* 内部重画：调 app.js 的全局 render 重画首页（不能叫 render，否则同名自我递归） */
@@ -2152,26 +2266,9 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   /* 左下角悬浮「‹ 返回」：在文件夹里一直看得见（sticky 在这个站里会被祖先的 transform 打断），
      点一下回上一层，不滚动页面。 */
   function syncBackFab() {
+    /* m23601：去掉左下角悬浮「‹ 返回」（首页尤其不该出现；layer 返回走上方面包屑 / 侧栏） */
     var el = document.getElementById('nbBackFab');
-    if (!el) {
-      el = document.createElement('button');
-      el.id = 'nbBackFab';
-      el.type = 'button';
-      el.className = 'nb-backfab';
-      el.setAttribute('title', '回到上一层文件夹');
-      el.innerHTML = '<span aria-hidden="true">\u2039</span><em>返回</em>';
-      el.addEventListener('click', function (ev) {
-        ev.preventDefault(); ev.stopPropagation();
-        openDir(byId(CUR) ? byId(CUR).parent : null);
-      });
-      document.body.appendChild(el);
-    }
-    var show = !!CUR;
-    el.style.display = show ? 'inline-flex' : 'none';
-    if (show) {
-      var c = byId(CUR), nm = c ? TITLE(c) : '';
-      el.setAttribute('title', nm ? '回到「' + nm + '」的上一层' : '回到上一层文件夹');
-    }
+    if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
   /* ---------- 菜单与动作 ---------- */
@@ -2184,28 +2281,97 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     return shown.slice((page - 1) * per, page * per);
   }
   function repaintKeepY() {
-    var y = window.scrollY || 0;
+    var y = window.scrollY || window.pageYOffset || 0;
+    var view = document.getElementById('view');
+    var h0 = view ? (view.offsetHeight || 0) : 0;
+    /* 重画前先撑住容器高度：不然列表瞬间变矮 → 浏览器把滚动位置夹回去 → 画面闪一下再被 setTimeout 拉回原处 */
+    if (view && h0) view.style.minHeight = h0 + 'px';
     repaint();
-    setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 30);
+    try { window.scrollTo(0, y); } catch (e) {}
+    try {
+      requestAnimationFrame(function () {
+        if (view) view.style.minHeight = '';
+        try { window.scrollTo(0, y); } catch (e2) {}
+      });
+    } catch (e3) {}
+  }
+
+  /* m26462：排序 / 日期分组 / 翻页只重画列表区（#nbBody），不再整页重建 —— 点一下不再「刷新」闪一下 */
+  function refreshHomeBody() {
+    var holder = document.getElementById('nbHome');
+    var cur = holder && holder.querySelector('#nbBody');
+    if (!cur) { repaintKeepY(); return; }
+    var y = window.scrollY || window.pageYOffset || 0;
+    try {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = homeHtml();
+      var next = tmp.querySelector('#nbBody');
+      if (!next) { repaintKeepY(); return; }
+      cur.innerHTML = next.innerHTML;
+      bind(cur);
+      try { syncBackFab(); } catch (eA) {}
+      try {
+        var maxY = Math.max(0, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0));
+        var ty = Math.min(y, maxY);
+        if (Math.abs((window.scrollY || window.pageYOffset || 0) - ty) > 2) window.scrollTo(0, ty);
+      } catch (eB) {}
+    } catch (e) { try { repaintKeepY(); } catch (e2) {} }
+  }
+
+  /* m26462：每日复习 ⋯ 菜单的开关动画 + 延后天数二级面板 */
+  function srsMenuShow(on) {
+    var m = document.getElementById('srsMenu');
+    if (!m) return;
+    try { clearTimeout(m.__hideT); } catch (e0) {}
+    if (on) {
+      m.hidden = false;
+      m.classList.remove('open');
+      try { void m.offsetWidth; } catch (e1) {}
+      requestAnimationFrame(function () { m.classList.add('open'); });
+    } else {
+      m.classList.remove('open');
+      m.__hideT = setTimeout(function () { if (!m.classList.contains('open')) m.hidden = true; }, 150);
+    }
+  }
+  function srsMenuPane(days) {
+    var a = document.getElementById('srsMenuMain');
+    var b = document.getElementById('srsMenuDays');
+    if (a) a.hidden = !!days;
+    if (b) b.hidden = !days;
   }
 
   function doAct(act, id, el, host) {
     switch (act) {
-      case 'open': openDir(id || null, (el && el.closest && el.closest('#nbTree')) ? 'tree' : undefined); break;
-      case 'page':
-        HOME_PAGE = Math.max(1, (HOME_PAGE || 1) + ((el && el.dataset && el.dataset.n === 'next') ? 1 : -1));
-        repaintKeepY();
+      case 'open': {
+        var inTree = !!(el && el.closest && el.closest('#nbTree'));
+        if (inTree && id && /^(tgcat:|tbs:|tbc:)/.test(String(id)) && window.SIDE && typeof window.SIDE.openTagFolder === 'function' && window.SIDE.openTagFolder(id)) break;
+        openDir(id || null, inTree ? 'tree' : undefined);
         break;
+      }
+      case 'page': {
+        var pn = (el && el.dataset && el.dataset.n) || 'next';
+        if (pn === 'next') HOME_PAGE = (HOME_PAGE || 1) + 1;
+        else if (pn === 'prev') HOME_PAGE = (HOME_PAGE || 1) - 1;
+        else HOME_PAGE = parseInt(pn, 10) || 1;
+        HOME_PAGE = Math.max(1, HOME_PAGE);
+        refreshHomeBody();
+        break;
+      }
       case 'pagego': {
         var pi = document.getElementById('nbPageGo');
         HOME_PAGE = Math.max(1, parseInt(pi && pi.value, 10) || 1);
+        refreshHomeBody();
+        break;
+      }
+      case 'ppage': {
+        var ppn = (el && el.dataset && el.dataset.n) || 'next';
+        if (ppn === 'next') PAPER_PAGE = (PAPER_PAGE || 1) + 1;
+        else if (ppn === 'prev') PAPER_PAGE = (PAPER_PAGE || 1) - 1;
+        else PAPER_PAGE = parseInt(ppn, 10) || 1;
+        PAPER_PAGE = Math.max(1, PAPER_PAGE);
         repaintKeepY();
         break;
       }
-      case 'ppage':
-        PAPER_PAGE = Math.max(1, (PAPER_PAGE || 1) + ((el && el.dataset && el.dataset.n === 'next') ? 1 : -1));
-        repaintKeepY();
-        break;
       case 'ppagego': {
         var pp = document.getElementById('nbPaperPageGo');
         PAPER_PAGE = Math.max(1, parseInt(pp && pp.value, 10) || 1);
@@ -2224,10 +2390,30 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       /* 7.2 视图切换：卡片 ▦ / 列表 ☰（存 qbank.view.v1，刷新记住） */
       case 'view': setViewMode(el && el.dataset ? el.dataset.v : 'icon'); HOME_PAGE = 1; repaint(); break;
       case 'isize': setIconSize(el && el.dataset ? el.dataset.v : 'md'); HOME_PAGE = 1; repaint(); break;
-      case 'sort': sortDetail(el && el.dataset ? el.dataset.v : 'name'); repaint(); break;
-      case 'bsortdir': bumpBankSortDir(); HOME_PAGE = 1; repaint(); break;
-      case 'showdate': setShowDate(!showDate()); repaintKeepY(); break;
-      case 'dategroup': setDateGroup(!dateGroupOn()); HOME_PAGE = 1; repaint(); break;
+      case 'sort': sortDetail(el && el.dataset ? el.dataset.v : 'name'); refreshHomeBody(); break;
+      case 'bsort': {
+        var sb = (el && el.dataset && el.dataset.v) || 'name';
+        var sd = BSORT_DEF_DIR[sb] || 1;
+        setBankSortMode(sb, sd);
+        DETAIL_SORT.key = sb === 'added' ? 'at' : (sb === 'count' ? 'q' : 'name');
+        DETAIL_SORT.dir = sd;
+        HOME_PAGE = 1; refreshHomeBody();
+        break;
+      }
+      case 'bsortdir': {
+        if (DETAIL_SORT.key === 'name' || DETAIL_SORT.key === 'at' || DETAIL_SORT.key === 'q') {
+          DETAIL_SORT.dir = -DETAIL_SORT.dir;
+          setBankSortMode(DETAIL_SORT.key === 'at' ? 'added' : (DETAIL_SORT.key === 'q' ? 'count' : 'name'), DETAIL_SORT.dir);
+        } else {
+          bumpBankSortDir();
+        }
+        HOME_PAGE = 1; refreshHomeBody();
+        break;
+      }
+      case 'showdate': setShowDate(!showDate()); refreshHomeBody(); break;
+      case 'dategroup': setDateGroup(!dateGroupOn()); HOME_PAGE = 1; refreshHomeBody(); break;
+      case 'datepick': DATE_PICK = !DATE_PICK; refreshHomeBody(); break;
+      case 'dateset': DATE_FILTER = (el && el.dataset && el.dataset.v) || ''; DATE_PICK = false; HOME_PAGE = 1; refreshHomeBody(); break;
       case 'up': openDir(byId(CUR) ? byId(CUR).parent : null); break;
       case 'homeup': openDir(null); break;
       case 'chatToggle':
@@ -2292,8 +2478,8 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       case 'batch': BATCH = { sel: {}, cat: {} }; DRAG = null; LOCK = false; hideChatSlot(); CHAT_SEL = null; hideChatSelBar(); T('批量管理：单击题库 / 目录选中，双击目录进去接着选'); repaint(); break;
       case 'batchExit': BATCH = null; repaint(); break;
       case 'batchDir': batPickDir(id); break;
-      case 'bAll': if (!BATCH) break; visibleBanks().forEach(function (b) { BATCH.sel[b.id] = 1; }); visibleCats().forEach(function (c) { BATCH.cat[c.id] = 1; }); repaint(); break;
-      case 'bInv': if (!BATCH) break; visibleBanks().forEach(function (b) { if (BATCH.sel[b.id]) delete BATCH.sel[b.id]; else BATCH.sel[b.id] = 1; }); visibleCats().forEach(function (c) { if (BATCH.cat[c.id]) delete BATCH.cat[c.id]; else BATCH.cat[c.id] = 1; }); repaint(); break;
+      case 'bAll': if (!BATCH) break; visibleBanks().forEach(function (b) { BATCH.sel[b.id] = 1; }); visibleCats().forEach(function (c) { BATCH.cat[c.id] = 1; }); repaintKeepY(); break;
+      case 'bInv': if (!BATCH) break; visibleBanks().forEach(function (b) { if (BATCH.sel[b.id]) delete BATCH.sel[b.id]; else BATCH.sel[b.id] = 1; }); visibleCats().forEach(function (c) { if (BATCH.cat[c.id]) delete BATCH.cat[c.id]; else BATCH.cat[c.id] = 1; }); repaintKeepY(); break;
       case 'bMove': askBatchMove(); break;
       case 'bDel': askBatchDel(); break;
       case 'bExport': batchExport(); break;
@@ -2306,9 +2492,45 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
          （它绑的是被我们替换掉的那一排，绑完那些节点就被撤了，所以以前点不动） */
       case 'go': if (typeof go === 'function' && el && el.dataset.hash) go(el.dataset.hash); break;
       case 'resume': var lp2 = (typeof lastPos === 'function') ? lastPos() : null; if (lp2) startBankWrapped(lp2.bank.id); break;
+      case 'srsmenu': {
+        var mS = document.getElementById('srsMenu');
+        if (mS) {
+          var willOpen = mS.hidden;
+          if (willOpen) srsMenuPane(false);
+          srsMenuShow(willOpen);
+          if (!window.__srsMenuAway) {
+            window.__srsMenuAway = 1;
+            document.addEventListener('click', function (ev) {
+              var mm = document.getElementById('srsMenu'); if (!mm || mm.hidden) return;
+              if (ev.target && ev.target.closest && (ev.target.closest('#srsMenu') || ev.target.closest('[data-act="srsmenu"]'))) return;
+              srsMenuShow(false);
+            }, true);
+          }
+        }
+        break;
+      }
+      case 'srsdefer-open': srsMenuPane(true); break;
+      case 'srsdefer-back': srsMenuPane(false); break;
+      case 'srsdefer': {
+        var dD = +(el && el.dataset && el.dataset.d) || 7;
+        srsMenuShow(false);
+        if (typeof window.srsDeferAll === 'function') window.srsDeferAll(dD);
+        break;
+      }
+      case 'srsdefer-cancel': {
+        srsMenuShow(false);
+        if (typeof window.srsDeferCancel === 'function') window.srsDeferCancel();
+        break;
+      }
+      case 'srspause': {
+        srsMenuShow(false);
+        if (typeof window.srsPauseSet === 'function') window.srsPauseSet(!(typeof window.srsPauseOn === 'function' && window.srsPauseOn()));
+        break;
+      }
       case 'review': if (typeof startReview === 'function') startReview(+(el && el.dataset.n) || 60); break;
       case 'randall': if (typeof randomPaper === 'function') randomPaper(bankList(), 30); break;
       case 'help': if (typeof showHelp === 'function') showHelp(); break;
+      case 'notes': if (typeof go === 'function') go('#/notes'); break;
       case 'expandAll':
         var t = host.querySelector('#nbTree');
         if (t) {
@@ -2467,12 +2689,12 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         });
       });
       BFUI.pick({
-        title: '导出「' + c.title + '」里的题目',
-        desc: banks.length + ' 个题库 · ' + nQ + ' 题' + (nDone ? ('　·　其中 ' + nDone + ' 题有作答记录') : '　·　还没有作答记录'),
+        desc: '这个目录共 ' + banks.length + ' 个题库、' + nQ + ' 题' + (nDone ? ('，其中 ' + nDone + ' 题有作答记录') : '，还没有作答记录')
+          + (nWrong ? ('；做错过的题 ' + nWrong + ' 道（含已订正的）') : '；还没有做错过的题'),
         items: [
-          { value: 'plain', label: '📄 只要题目', note: '题干 / 选项 / 答案 / 解析' },
-          { value: 'stat', label: '📊 带上错误次数与正确率', note: '每题多一行「作答 N 次 · 错 M 次 · 正确率 P%」' + (nDone ? '' : '（现在还没有作答记录，导出来都是「还没做过」）') },
-          { value: 'wrong', label: '🔥 只导出错题', note: nWrong ? (nWrong + ' 题（做错过，含已订正的）· 自动带作答统计') : '现在还没有做错的题' }
+          { value: 'plain', label: '📄 导出全部题目', note: '全部 ' + banks.length + ' 个题库 · ' + nQ + ' 题 · 题干 / 选项 / 答案 / 解析' },
+          { value: 'stat', label: '📊 导出全部题目 + 作答统计', note: '全部 ' + nQ + ' 题 · 每题多一行「作答 N 次 · 错 M 次 · 正确率 P%」' },
+          { value: 'wrong', label: '🔥 只导出错题', note: nWrong ? ('做错过 ≥1 次的 ' + nWrong + ' 题（含已订正的，订正过也算错题）· 每个题库一个 .md，打包成 ZIP') : '还没有做错过的题（做错过的题才会导出来）' }
         ]
       }).then(function (v) {
         if (!v) return;
@@ -2504,43 +2726,68 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     T(wrongOnly ? ('已导出 ' + nOut + ' 道错题') : ('已导出 ' + banks.length + ' 个题库' + (stat ? '（含作答统计）' : '')));
   }
 
+  /* 题库卡片 ⋯ 菜单里的「导出这个题库」：与侧边栏「导出该考点题目」同一套 Markdown / 作答统计 / 只导出错题 口径 */
+  function exportBankQs(id, opt) {
+    var b = bankOf(id); if (!b) return;
+    var qs = (b.questions || []).slice();
+    if (!qs.length) { T('这个题库里还没有题目'); return; }
+    if (!opt) {
+      var nDone = 0, nWrong = 0;
+      qs.forEach(function (q) {
+        try { var a = ANS[kOf(b, q)]; if (a && a.tries) nDone++; } catch (e) {}
+        if (qsIsWrong(b, q)) nWrong++;
+      });
+      BFUI.pick({
+        desc: '这个题库共 ' + qs.length + ' 题' + (nDone ? ('，其中 ' + nDone + ' 题有作答记录') : '，还没有作答记录')
+          + (nWrong ? ('；做错过的题 ' + nWrong + ' 道（含已订正的）') : '；还没有做错过的题'),
+        items: [
+          { value: 'plain', label: '📄 导出全部题目', note: '全部 ' + qs.length + ' 题 · 题干 / 选项 / 答案 / 解析' },
+          { value: 'stat', label: '📊 导出全部题目 + 作答统计', note: '全部 ' + qs.length + ' 题 · 每题多一行「作答 N 次 · 错 M 次 · 正确率 P%」' },
+          { value: 'wrong', label: '🔥 只导出错题', note: nWrong ? ('做错过 ≥1 次的 ' + nWrong + ' 题（含已订正的，订正过也算错题）') : '还没有做错过的题（做错过的题才会导出来）' }
+        ]
+      }).then(function (v) {
+        if (!v) return;
+        if (v === 'wrong') exportBankQs(id, { wrong: true, stat: true });
+        else exportBankQs(id, { stat: v === 'stat' });
+      });
+      return;
+    }
+    var stat = !!opt.stat, wrongOnly = !!opt.wrong;
+    var only = wrongOnly ? function (q) { return qsIsWrong(b, q); } : null;
+    var cnt = qs.filter(function (q) { return !only || only(q); }).length;
+    if (!cnt) { T('这个题库里还没有做错的题'); return; }
+    var md = qsMarkdown(b, { stat: stat, only: only });
+    var blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = safeName(b.title || '题库') + (wrongOnly ? '-错题' : (stat ? '-题目（含统计）' : '-题目')) + '.md';
+    document.body.appendChild(a); a.click(); a.remove();
+    T(wrongOnly ? ('已导出 ' + cnt + ' 道错题') : ('已导出 ' + cnt + ' 题' + (stat ? '（含作答统计）' : '')));
+  }
+
   function catMenu(id) {
     var c = byId(id); if (!c) return;
-    var pTxt = pathOf(id).map(TITLE).join(' › ');
-    /* 整棵子树（自己 + 所有子孙目录）里的题库，用于「连题库一起删」的数量提示 */
     var treeIds = [id].concat(descIds(id));
     var inTree = {}; treeIds.forEach(function (x) { inTree[x] = 1; });
     var treeBanks = bankList().filter(function (b) { return b.cat != null && inTree[b.cat]; });
-    var deepLocal = treeBanks.filter(function (b) { return b.source === 'local'; });
-    var deepQ = 0; deepLocal.forEach(function (b) { deepQ += b.questions.length; });
-    var direct = dirBanks(id).length;
     BFUI.pick({
-      title: c.title,
-      desc: '位置：' + pTxt + '　·　' + kids(id).length + ' 个子目录 · ' + direct + ' 个题库（直属）'
-        + (treeBanks.length > direct ? '　·　含子目录共 ' + treeBanks.length + ' 个题库' : ''),
       items: [
-        { value: 'open', label: '打开这个目录' },
-        { value: 'exportqs', label: '⬇ 导出该目录下所有题目', note: treeBanks.length + ' 个题库 / ' + treeBanks.reduce(function (s, b) { return s + (b.questions || []).length; }, 0) + ' 题（ZIP，每个题库一个 .md；可选带上错误次数与正确率 / 只导出错题）' },
-        { value: 'aichat', label: '💬 让 AI 分析这个目录', note: '把这个目录（含子目录）里的题库一起分析' },
+        { value: 'exportqs', label: '⬇ 导出该目录的题目', note: treeBanks.length + ' 个题库 · ' + treeBanks.reduce(function (s, b) { return s + (b.questions || []).length; }, 0) + ' 题' },
         { value: 'rename', label: '重命名' },
         { value: 'newsub', label: '在这里新建子目录' },
         { value: 'move', label: '移动到其它目录…' },
-        { value: 'deldeep', label: '🔥 删除目录（连同里面的题库）', note: deepLocal.length ? ('删 ' + deepLocal.length + ' 个题库 / ' + deepQ + ' 题，不可恢复') : '里面没有自建题库' },
-        { value: 'del', label: '只删目录，题库移到上一级', note: '不删题库' }
+        { value: 'deldeep', label: '删除目录' }
       ]
     }).then(function (v) {
-      if (v === 'open') openDir(id);
-      else if (v === 'exportqs') exportCatQs(id);
-      else if (v === 'aichat') { if (window.CHAT) CHAT.openCat(id); else T('对话模块没加载'); }
+      if (v === 'exportqs') exportCatQs(id);
       else if (v === 'rename') {
-        BFUI.prompt({ title: '重命名分类', label: '新名称', value: c.title, test: function (x) { return x ? '' : '名称不能为空'; } })
+        BFUI.prompt({ title: '重命名目录', label: '新名称', value: c.title, test: function (x) { return x ? '' : '名称不能为空'; } })
           .then(function (nv) { if (nv == null) return; renameCat(id, nv); saveCats(); T('已改名为「' + nv + '」'); });
       } else if (v === 'newsub') {
-        BFUI.prompt({ title: '在「' + c.title + '」里新建子目录', label: '子目录名称', test: function (x) { return x ? '' : '名称不能为空'; } })
+        BFUI.prompt({ title: '新建子目录', label: '子目录名称', test: function (x) { return x ? '' : '名称不能为空'; } })
           .then(function (nv) { if (nv == null) return; createCat(id, nv); saveCats(); T('已新建子目录「' + nv + '」'); });
       } else if (v === 'move') askMoveCat(id);
       else if (v === 'deldeep') askDelCatDeep(id);
-      else if (v === 'del') askDelCat(id);
     });
   }
 
@@ -2624,6 +2871,18 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
   /* 给 AI 对话用的删题库入口：只删自建题库，返回删了什么（撤销由 chat.js 快照负责） */
   /* 一键合并题库：选一个「主题库」，其余题库的题并进去；每道题的作答 / 收藏 /
      自定义解析 / 口诀都按新键搬过去（bankId#qid 变了，不搬就等于丢），同题干的去重。 */
+  /* 题库菜单里的「合并题库」：先问跟谁合并，再走原来的合并流程 */
+  function mergeFromBank(id) {
+    if (typeof LOCAL === 'undefined' || !Array.isArray(LOCAL) || LOCAL.length < 2) { T('至少要有两个题库才能合并'); return; }
+    var b = bankOf(id); if (!b) return;
+    var others = LOCAL.filter(function (x) { return x.id !== id; });
+    BFUI.pick({
+      title: '合并题库：跟谁合并？',
+      desc: '选一个题库并进「' + TITLE(b) + '」（同一道题只留一份；作答 / 收藏 / 解析 / 口诀跟着题一起搬）',
+      items: others.map(function (x) { return { label: TITLE(x), note: ((x.questions || []).length) + ' 题', value: x.id }; })
+    }).then(function (srcId) { if (srcId) doMergeBanks(id, [srcId]); });
+  }
+
   function mergeBanksFlow() {
     if (typeof LOCAL === 'undefined' || !Array.isArray(LOCAL) || LOCAL.length < 2) { T('至少要有两个题库才能合并'); return; }
     BFUI.pick({
@@ -2743,14 +3002,13 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
     var upTxt = c.parent ? '上一级目录' : '顶层';
     var names = dels.slice(0, 8).map(function (b) { return E(b.title); }).join('、') + (dels.length > 8 ? ' 等 ' + dels.length + ' 个' : '');
     BFUI.confirm({
-      title: '删除目录「' + c.title + '」，连同里面的题库？',
+      title: '删除这个目录？',
       html: (dels.length
-          ? '会删除 <b>' + dels.length + ' 个题库 / ' + qn + ' 题</b>：<br><span class="small">' + names + '</span><br>'
-          : '这个目录（含子目录）里没有可删除的自建题库。<br>')
-        + '目录本身也会删掉 ' + ids.length + ' 个（含 ' + (ids.length - 1) + ' 个子目录）。<br>'
-        + '它们下面所有题目的作答记录、收藏、自定义解析会一起清掉，<b>不可恢复</b>。'
-        + (keep.length ? '<div class="small muted" style="margin-top:6px">另有 ' + keep.length + ' 个内置题库不能删，会移到' + upTxt + '。</div>' : ''),
-      okText: '全部删除',
+          ? '会一起删除 <b>' + dels.length + ' 个题库 / ' + qn + ' 题</b>。'
+          : '目录里没有自建题库。')
+        + '不可恢复。'
+        + (keep.length ? '<div class="small muted" style="margin-top:6px">另有 ' + keep.length + ' 个内置题库会移到' + upTxt + '。</div>' : ''),
+      okText: '删除',
       danger: true
     }).then(function (ok) {
       if (!ok) return;
@@ -2863,15 +3121,15 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
       { value: 'modeRecite', label: '📖 背题模式', note: '直接看答案 + 解析，不记作答' },
       { value: 'modeExam', label: '⏱ 模拟考试', note: b.questions.length + ' 题 · 限时 ' + b.questions.length + ' 分钟' },
       { value: 'move', label: '移动到其它目录…' },
-      { value: 'export', label: '导出这个题库（JSON）' },
-        { value: 'csv', label: '导出这个题库（CSV，表格软件可打开）' }
+      { value: 'mergebank', label: '合并题库（并进这个题库）', note: '选一个题库并进来；同一道题只留一份' },
+      { value: 'export', label: '📄 导出这个题库（Markdown；可选带统计 / 只导出错题）' }
     ];
     if (isLocal) {
       items.push({ value: 'rename', label: '改名 / 改说明' });
       items.push({ value: 'edit', label: '编辑题目内容' });
       items.push({ value: 'del', label: '删除题库', note: '不可恢复' });
     }
-    BFUI.pick({ title: b.title, desc: pathOf(b.cat || null).map(TITLE).join(' › ') + '　·　' + b.questions.length + ' 题', items: items })
+    BFUI.pick({ title: b.title, desc: b.questions.length + ' 题', items: items })
       .then(function (v) {
         if (v === 'start') startBankWrapped(id);
         else if (v === 'aichat') { if (window.CHAT) CHAT.openBank(id); else T('对话模块没加载'); }
@@ -2880,12 +3138,12 @@ var pctFirst = A3.done ? Math.round(A3.first / A3.done * 100) : 0;
         else if (v === 'modeRecite') { if (typeof setLook === 'function') setLook('quizMode', 'recite'); startBankWrapped(id); }
         else if (v === 'modeExam') startExam(id);
         else if (v === 'move') askMoveBank(id);
-        else if (v === 'export') { if (typeof exportBank === 'function') exportBank(b); }
-        else if (v === 'csv') { if (window.CSVQ && CSVQ.exportBank) CSVQ.exportBank(b); else T('CSV 模块没加载上'); }
+        else if (v === 'export') exportBankQs(id);
         else if (v === 'rename') askRenameBank(id);
         else if (v === 'edit') editBank(id);
         else if (v === 'del') askDelBank(id);
         else if (v === 'mergebanks') mergeBanksFlow();
+        else if (v === 'mergebank') mergeFromBank(id);
       });
   }
 
@@ -3727,25 +3985,34 @@ function bankPickerBanks(opt) {
 }
 function bankPickerLabel(value, opt) {
   opt = opt || {};
+  if (Array.isArray(value)) {
+    if (!value.length) return opt.allLabel || '全部题库';
+    var bs = bankPickerBanks(opt).filter(function (b) { return value.indexOf(b.id) >= 0; });
+    if (!bs.length) return opt.allLabel || '全部题库';
+    return bs.length === 1 ? bs[0].title : bs[0].title + ' 等 ' + bs.length + ' 个';
+  }
   if (!value || value === 'all') return opt.allLabel || '全部题库';
   var hit = bankPickerBanks(opt).filter(function (b) { return b.id === value; })[0];
   return hit ? hit.title : (opt.allLabel || '全部题库');
 }
 function bankPickerHtml(id, value, opt) {
   opt = opt || {};
-  var cur = value || (opt.all ? 'all' : '');
+  var cur = Array.isArray(value) ? value.slice() : (value || (opt.all ? 'all' : ''));
+  var curAttr = Array.isArray(cur) ? JSON.stringify(cur) : cur;
   return '<div class="bpick" data-bpick="' + bE(id) + '"'
-    + ' data-bp-val="' + bE(cur) + '"'
+    + ' data-bp-val="' + bE(curAttr) + '"'
     + ' data-bp-all="' + (opt.all ? '1' : '0') + '"'
     + ' data-bp-label="' + bE(opt.allLabel || '全部题库') + '"'
-    + ' data-bp-papers="' + (opt.papers ? '1' : '0') + '">'
+    + ' data-bp-papers="' + (opt.papers ? '1' : '0') + '"'
+    + ' data-bp-multi="' + (opt.multi ? '1' : '0') + '">'
     + '<button type="button" class="bpick-btn" data-bp-toggle="1" title="点开可以搜题库名、也可以开相似度匹配">'
     + '<span class="bpick-cur">' + bE(bankPickerLabel(cur, opt)) + '</span><i class="bpick-ar">▾</i></button>'
     + '<div class="bpick-pop" hidden>'
-    + '<div class="bpick-cap"><span>选一个题库</span><button type="button" class="bpick-x" title="关闭">✕</button></div>'
+    + '<div class="bpick-cap"><span>' + (opt.multi ? '选择题库（可多选）' : '选一个题库') + '</span><button type="button" class="bpick-x" title="关闭">✕</button></div>'
     + '<div class="bpick-top"><input class="inp bpick-q" type="search" placeholder="输入题库名 / 分类搜…" autocomplete="off">'
     + '<button type="button" class="chip bpick-ai" data-bp-ai="1" title="开了之后按字面相似度匹配题库名 / 分类（不扩展词、不调用 AI）">✨ 相似度</button></div>'
     + '<div class="bpick-list"></div>'
+    + (opt.multi ? '<button type="button" class="btn tiny primary bpick-done">选好了</button>' : '')
     + '</div></div>';
 }
 function bankPickerBind(root, id, onChange) {
@@ -3757,13 +4024,19 @@ function bankPickerBind(root, id, onChange) {
     if (!el.__home || !el.__home.isConnected) el.remove();
   });
   box.dataset.bound = '1';
-  var opt = { all: box.getAttribute('data-bp-all') === '1', allLabel: box.getAttribute('data-bp-label') || '全部题库', papers: box.getAttribute('data-bp-papers') === '1' };
+  var opt = { all: box.getAttribute('data-bp-all') === '1', allLabel: box.getAttribute('data-bp-label') || '全部题库', papers: box.getAttribute('data-bp-papers') === '1', multi: box.getAttribute('data-bp-multi') === '1' };
   var btn = box.querySelector('.bpick-btn');
   var pop = box.querySelector('.bpick-pop');
   var q = box.querySelector('.bpick-q');
   var ai = box.querySelector('.bpick-ai');
   var list = box.querySelector('.bpick-list');
-  var st = BPICK[id] = { value: box.getAttribute('data-bp-val') || (opt.all ? 'all' : ''), ai: false, kw: '' };
+  var initVal = box.getAttribute('data-bp-val') || (opt.all ? 'all' : '');
+  if (opt.multi) {
+    if (!initVal || initVal === 'all') initVal = [];
+    else { try { initVal = JSON.parse(initVal); } catch (e0) { initVal = [String(initVal)]; } if (!Array.isArray(initVal)) initVal = []; }
+  }
+  var st = BPICK[id] = { value: initVal, ai: false, kw: '', dirty: false };
+  function curArr() { return opt.multi && Array.isArray(st.value) ? st.value.slice() : []; }
 
   function paintList() {
     var banks = bankPickerBanks(opt);
@@ -3781,9 +4054,11 @@ function bankPickerBind(root, id, onChange) {
       });
     }
     var html = '';
-    if (opt.all || !opt.none) html += '<div class="bpick-i' + (st.value === 'all' ? ' on' : '') + '" data-bp-v="all">' + bE(opt.allLabel || '全部题库') + '</div>';
+    var onIds = opt.multi ? curArr() : [];
+    var allOn = opt.multi ? !onIds.length : (st.value === 'all');
+    if (opt.all || !opt.none) html += '<div class="bpick-i' + (allOn ? ' on' : '') + '" data-bp-v="all">' + bE(opt.allLabel || '全部题库') + '</div>';
     rows.forEach(function (b) {
-      html += '<div class="bpick-i' + (st.value === b.id ? ' on' : '') + '" data-bp-v="' + bE(b.id) + '">'
+      html += '<div class="bpick-i' + ((opt.multi ? onIds.indexOf(b.id) >= 0 : st.value === b.id) ? ' on' : '') + '" data-bp-v="' + bE(b.id) + '">'
         + '<b>' + bE(b.title) + '</b><span>' + (b.questions ? b.questions.length + ' 题' : '') + (b.cat ? ' · ' + bE(b.cat) : '') + '</span></div>';
     });
     if (!rows.length) html += '<div class="bpick-none">没找到题库' + (st.ai ? '（试试关掉相似度，或换个写法）' : '') + '</div>';
@@ -3812,6 +4087,7 @@ function bankPickerBind(root, id, onChange) {
     pop.style.top = Math.round(top) + 'px';
   }
   function open() {
+    st.dirty = false;
     if (pop.parentNode !== document.body) { pop.__home = box; document.body.appendChild(pop); }
     pop.hidden = false;
     box.classList.add('open');
@@ -3823,6 +4099,12 @@ function bankPickerBind(root, id, onChange) {
     pop.hidden = true;
     box.classList.remove('open');
     if (pop.__home && pop.__home.isConnected && pop.parentNode === document.body) pop.__home.appendChild(pop);
+    /* m24643：多选题在弹层里点几项都不重画；关掉弹层（选好了 / 点外面 / 再点按钮）时才通知一次，
+       否则调用方一 paintSearch 就整页重绘、弹层被拆掉，只能选一个 */
+    if (opt.multi && st.dirty) {
+      st.dirty = false;
+      if (typeof onChange === 'function') onChange(curArr().length ? curArr() : [], null);
+    }
   }
   function apply(v, b) {
     st.value = v;
@@ -3856,15 +4138,28 @@ function bankPickerBind(root, id, onChange) {
   });
   var xBtn = box.querySelector('.bpick-x');
   if (xBtn) xBtn.addEventListener('click', function (ev) { ev.stopPropagation(); close(); });
+  var doneBtn = pop.querySelector('.bpick-done');
+  if (doneBtn) doneBtn.addEventListener('click', function (ev) { ev.stopPropagation(); close(); });
   window.addEventListener('resize', function () { if (!pop.hidden) place(); });
   list.addEventListener('click', function (ev) {
+    ev.stopPropagation(); /* 重绘会把被点节点摘下 DOM，冒泡到 document 会被误判成「点了外面」而关掉弹层 */
     var it = ev.target.closest('.bpick-i');
     if (!it) return;
     var v = it.getAttribute('data-bp-v');
+    if (opt.multi) {
+      var cur = curArr();
+      if (v === 'all') cur = [];
+      else { var at = cur.indexOf(v); if (at >= 0) cur.splice(at, 1); else cur.push(v); }
+      st.value = cur;
+      st.dirty = true;
+      btn.querySelector('.bpick-cur').textContent = bankPickerLabel(cur, opt);
+      paintList();
+      return;
+    }
     var b = bankPickerBanks(opt).filter(function (x) { return x.id === v; })[0] || null;
     apply(v, b);
   });
-  document.addEventListener('click', function (ev) { if (!box.contains(ev.target) && !pop.contains(ev.target)) close(); });
+  document.addEventListener('click', function (ev) { if (!ev.target || !ev.target.isConnected) return; if (!box.contains(ev.target) && !pop.contains(ev.target)) close(); });
 }
 window.bankPickerHtml = bankPickerHtml;
 window.bankPickerBind = bankPickerBind;

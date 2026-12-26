@@ -554,8 +554,11 @@ try { Object.defineProperty(window, 'LS', { get: function () { return LS; }, con
 let FIX = readLS(LS.fix, {});          // 手动修正的正确答案（只在本机生效，题库文件不动）
 let SRS = readLS(LS.srs, {});          // 复习曲线：模式 + 初始参数
 /* 新增的外观设置：老数据里没有这两项，读出来补上默认值 */
-const SET_DEF = { fxSpd: 1, expOnOk: true, autoNext: false, shuffle: false, shufOpts: false, dedupe: false, shufSeed: 0, theme: 'auto', fs: 'm', big: 0, color: 'teal', bg: 'default', style: 'default', styleAuto: true, glowMode: 'auto', glowColor: '', uiAlpha: 1, frost: true, frostPx: 14, fxConfetti: true, fxNormalBank: false, focus: false, reduceMotion: false, quizMode: 'normal', speedSec: 0, minimal: false, smooth: false, autoContrast: true, uiText: 'auto', uiTextPick: '#0b1220', qtime: true, lockMode: true };
+const SET_DEF = { fxSpd: 1, expOnOk: true, autoNext: false, shuffle: false, shufOpts: false, dedupe: false, shufSeed: 0, theme: 'auto', fs: 'm', big: 0, color: 'teal', bg: 'default', style: 'default', styleAuto: true, glowMode: 'auto', glowColor: '', uiAlpha: 1, frost: true, frostPx: 14, fxConfetti: true, fxNormalBank: false, focus: false, reduceMotion: false, navFixed: false, quizMode: 'normal', speedSec: 0, minimal: false, smooth: false, autoContrast: true, uiText: 'auto', uiTextPick: '#0b1220', qtime: true, lockMode: true };
 Object.keys(SET_DEF).forEach(k => { if (SET[k] == null) SET[k] = SET_DEF[k]; });
+SET.smooth = false;   /* 流畅模式已移除（固定关闭） */
+/* m32878：设置里的「减少动态效果」开关已删除；旧存档里的 true 也强制关掉（开启时曾出现有些元素不显示） */
+SET.reduceMotion = false;
 /* 方案九：刷题模式（'normal' 普通 / 'speed' 速刷 / 'recite' 背题）—— 存 SET 里，不新增 key。
    speedSec = 速刷每题限时秒数，0 = 不限时（用户拍板：默认关，要限时自己去设置里开）。 */
 if (['normal', 'speed', 'recite'].indexOf(SET.quizMode) < 0) SET.quizMode = 'normal';
@@ -567,11 +570,21 @@ SET.fxSpd = 1;
 SET.lockMode = true;   /* 明暗锁：固定按皮肤原本的明暗，界面不再提供开关 */
 SET.autoContrast = true;
 SET.offline = false;
+/* 2026-12 界面精简：以下设置固定，界面不再提供开关 */
+SET.styleAuto = true;
+SET.glowMode = 'auto'; SET.glowColor = ''; delete SET.glow;
+SET.expOnOk = true;
+SET.fxConfetti = true;
+SET.autoNext = false;
+SET.textColor = 'auto'; SET.textColorPick = '';
+SET.uiText = 'auto'; SET.uiTextPick = '#0b1220';
+SET.pickColor = '';
 /* 小窗启动：套回本窗上次的会话设置；第一次开就以当前全局值当起点，之后各走各的 */
 if (PIP_CTX) {
   const p = pipStore();
   if (!Object.keys(p.s).length) pipSetSave(SET);
   else PIP_OP.forEach(k => { if (p.s[k] != null) SET[k] = p.s[k]; });
+  SET.expOnOk = true; SET.autoNext = false;
   if (['normal', 'speed', 'recite'].indexOf(SET.quizMode) < 0) SET.quizMode = 'normal';
   if (['off', 'right', 'left'].indexOf(SET.hand) < 0) SET.hand = 'off';
   SET.speedSec = Math.max(0, Math.min(300, Math.round(+SET.speedSec || 0)));
@@ -673,50 +686,8 @@ const BG_OPTIONS = ['default', 'aurora', 'grid', 'dots', 'lines', 'rings', 'pape
 const BG_NAME = { default: '默认微光', aurora: '极光', grid: '细网格', dots: '圆点', lines: '斜纹', rings: '涟漪', paper: '纸感', plain: '纯色', custom: '自定义图片', video: '视频背景' };
 /* 界面风格（web185）：换的是「皮肤」—— 边框、圆角、阴影、字体气质，跟主题色 / 深色 / 背景互不干扰。
    实现全在 style.css 的 §10：<html data-style="…"> 覆盖变量 + 少量组件，default 就是原来的样子。 */
-const UI_STYLES = [
-  'default',
-  'flat',
-  'baroque',
-  'artdeco',
-  'steampunk',
-  'gothic',
-  'retro',
-  'pop',
-  'sketch',
-  'tenebrism',
-  'neo',
-  'blueprint',
-  'pixel',
-  'y2k',
-  'disco',
-  'acid',
-  'win95',
-  'terminal',
-  'hologram',
-  'zen',
-  'botanical',
-  'macaron',
-  'rococo',
-  'cubism',
-  'opart',
-  'psyche',
-  'glitch',
-  'naive',
-  'dieselpunk',
-  'rinpa',
-  'corpmemphis',
-  'expressionism',
-  'neopop',
-  'clay',
-  'aurora',
-  'sticker',
-  'newsprint',
-  'synthwave',
-  'vaporwave',
-  'neontokyo',
-  'neu',
-  'glass',
-];
+const UI_STYLES = ['default', 'sketch', 'win95', 'hologram', 'botanical', 'macaron', 'rococo', 'clay', 'sticker', 'newsprint'];   /* 2026-12：只保留这些风格 */
+if (UI_STYLES.indexOf(SET.style) < 0) SET.style = 'default';   /* 旧的已删风格统一回默认 */
 
 /* 每套皮肤「天生」的明暗（web716）：light = 只有浅色版、dark = 只有深色版、auto = 两版都行。
    开了「皮肤锁明暗」时，换皮肤会强制切到它自己的明暗，避免白卡配白字。 */
@@ -1942,7 +1913,7 @@ function applyLook() {
   /* 界面风格（皮肤层）：只打一个属性；通用样式在 style.css，123 套皮肤在 skins.css（web312 拆出去的）。
      不认识的值一律落回 default —— default 不需要 skins.css，所以默认皮肤一点都不多下。 */
   const style = UI_STYLES.indexOf(SET.style) >= 0 ? SET.style : 'default';
-  if (document.documentElement) { document.documentElement.setAttribute('data-style', style); document.documentElement.setAttribute('data-smooth', SET.smooth ? '1' : ''); }
+  if (document.documentElement) { document.documentElement.setAttribute('data-style', style); document.documentElement.removeAttribute('data-smooth'); }
   try { ensureSkinsCss(style); } catch (e) {}
   if (SET.fast) { try { window.GW && window.GW.off && window.GW.off(); } catch (e) {} }
   try{ ntSigns(SET.style==='neontokyo'); }catch(e){}
@@ -2425,6 +2396,7 @@ function dueOf(k) {
   return (a.due == null ? (a.ts || 0) : a.due);
 }
 function isDue(k) {
+  if (typeof srsMuted === 'function' && srsMuted()) return false;   /* m24643：延后 / 停止每日复习 */
   if (!inSrs(k)) return false;
   const d = dueOf(k);
   return d != null && d <= Date.now();
@@ -2551,7 +2523,7 @@ const SRS_PRESETS = {
   longterm: { label: '长期记忆（慢速）', first: 2, second: 7, factor: 'ease', ease0: 2.6, easeUp: 0.1, easeDown: 0.15, minEase: 1.5, maxEase: 3.2, wrongIvl: 2, wrongToday: false, maxIvl: 500, daily: 0,
     desc: '2 → 7 → 间隔×易度，答错退 2 天再见：题少而稳，适合长期积累' },
   custom: { label: '自定义', first: 1, second: 3, factor: 'ease', ease0: 2.5, easeUp: 0, easeDown: 0.2, minEase: 1.3, maxEase: 3, wrongIvl: 1, wrongToday: true, maxIvl: 365, daily: 0,
-    desc: '自定义：完全按下面填的参数来' }
+    desc: '' }
 };
 const SRS_FIELDS = ['first', 'second', 'factor', 'ease0', 'easeUp', 'easeDown', 'minEase', 'maxEase', 'wrongIvl', 'wrongToday', 'maxIvl', 'daily'];
 function srsCfg() {
@@ -2564,6 +2536,51 @@ function srsCfg() {
   return c;
 }
 function srsSave() { writeLS(LS.srs, SRS); }
+/* m24643：每日复习的「延后 / 停止 / 恢复」
+   SRS.paused = 停止每日复习；SRS.deferUntil = 延后到某个时刻（到期前不算今天到期）。
+   门控直接写进 isDue / isDueToday：不改题目本身的 due，恢复后原排期原样回来。 */
+function srsMuted() {
+  if (!SRS) return false;
+  if (SRS.paused) return true;
+  if (SRS.deferUntil && Date.now() < +SRS.deferUntil) return true;
+  return false;
+}
+function srsPausedOn() { return !!(SRS && SRS.paused); }
+function srsMutedText() {
+  if (!SRS) return '';
+  if (SRS.paused) return '已停止每日复习';
+  if (SRS.deferUntil && Date.now() < +SRS.deferUntil) return '每日复习延后到 ' + srsDayKey(+SRS.deferUntil);
+  return '';
+}
+window.srsMuted = srsMuted;
+window.srsPauseOn = srsPausedOn;
+window.srsPauseSet = function (on) {
+  if (!SRS) return;
+  SRS.paused = !!on; SRS.deferUntil = 0;
+  srsSave();
+  try { if (LIVE_PAPER && LIVE_PAPER.kind === 'review') LIVE_PAPER.day = null; } catch (e0) {}
+  try { render(); } catch (e) {}
+  toast(on ? '已停止每日复习（随时可以恢复）' : '已恢复每日复习', 1800);
+};
+window.srsDeferAll = function (days) {
+  if (!SRS) return;
+  days = Math.max(1, Math.round(+days || 7));
+  SRS.paused = false; SRS.deferUntil = Date.now() + days * 86400000;
+  srsSave();
+  try { if (LIVE_PAPER && LIVE_PAPER.kind === 'review') LIVE_PAPER.day = null; } catch (e0) {}
+  try { render(); } catch (e) {}
+  toast('每日复习已延后 ' + days + ' 天（到 ' + srsDayKey(SRS.deferUntil) + '）', 2200);
+};
+/* m30844：延后可以取消（误点也能退回来）——状态与撤销都在这两个口子上 */
+window.srsDeferOn = function () { return !!(SRS && SRS.deferUntil && Date.now() < +SRS.deferUntil); };
+window.srsDeferCancel = function () {
+  if (!SRS) return;
+  SRS.deferUntil = 0;
+  srsSave();
+  try { if (LIVE_PAPER && LIVE_PAPER.kind === 'review') LIVE_PAPER.day = null; } catch (e0) {}
+  try { render(); } catch (e) {}
+  toast('已取消延后，今日复习恢复', 1800);
+};
 /* 选模式＝把该模式的推荐值一次性填好，之后还能逐项微调 */
 function setSrsMode(mode) {
   if (!SRS_PRESETS[mode]) return;
@@ -3552,7 +3569,6 @@ function route() {
   if (parts[0] === 'sync') return { name: 'sync' };
   if (parts[0] === 'kp') return { name: 'home' };   /* 知识点树已下线 */
   if (parts[0] === 'stats') return { name: 'stats' };
-  if (parts[0] === 'mastery') return { name: 'mastery' };   /* 掌握度复盘（mastery.js，web258） */
   if (parts[0] === 'cal') return { name: 'cal' };             /* 复习日历（web184）：按月翻页看哪天到期 */
   if (parts[0] === 'report') return { name: 'report' };       /* AI 学情诊断（report.js） */
   if (parts[0] === 'qlist' && parts[1]) return { name: 'qlist', bankId: parts[1] };   /* 题目管理（cat.js）：一张张读题 / 批量删题 */
@@ -3607,6 +3623,7 @@ window.addEventListener('hashchange', render);
     ticking = false;
     /* 2026-11-01：不再只限答题页，首页/列表页下滑也收起顶栏 */
     const y = window.scrollY || document.documentElement.scrollTop || 0;
+    if (SET.navFixed) { document.body.classList.remove('nav-sink'); lastY = y; return; }
     const down = y > lastY + 6, up = y < lastY - 6;
     if (y < 90) document.body.classList.remove('nav-sink');
     else if (down) document.body.classList.add('nav-sink');
@@ -3674,7 +3691,7 @@ function showFatal(err) {
    ============================================================ */
 var TR = (function () {
   var NAV_ORDER = { home: 0, wrong: 1, fav: 2, search: 3, kb: 4, stats: 6, sync: 7, setting: 8 };
-  var SUB = { quiz: 1, exam: 1, mastery: 1, qlist: 1, chat: 1, report: 1, cal: 1, import: 1, bank: 1, cards: 1, notes: 1 };
+  var SUB = { quiz: 1, exam: 1, qlist: 1, chat: 1, report: 1, cal: 1, import: 1, bank: 1, cards: 1, notes: 1 };
   var ptr = null;
   document.addEventListener('pointerdown', function (ev) {
     var t = ev.target;
@@ -3850,7 +3867,12 @@ document.addEventListener('click', function (e) {
 
 function renderInner() {
   const r = route();
-  document.querySelectorAll('.mask').forEach(m => m.classList.remove('show'));
+  document.querySelectorAll('.mask').forEach(m => { m._closeTok = (m._closeTok || 0) + 1; m.classList.remove('show', 'closing'); });
+  /* 关弹层时把设置抽屉的让位状态也清掉（这里直接摘 .show 不走 hideMask，否则页面会一直偏左、右边留空白） */
+  if (document.body.classList.contains('set-open')) {
+    document.body.classList.remove('set-open');
+    try { ['bnav', 'nav'].forEach(function (id) { var el = document.getElementById(id); if (el) el.style.removeProperty('right'); }); } catch (e0) {}
+  }
   const full = (r.name === 'quiz' || r.name === 'exam');
   /* web272：批注只属于答题页 —— 一旦不是答题/模考页，就把那层固定画布收掉，
      不然点「完成」保存后回到主界面，旧笔迹还盖在页面上 */
@@ -3908,7 +3930,6 @@ function renderInner() {
   else if (r.name === 'fav') { if (typeof renderFav === 'function') renderFav(); }
   else if (r.name === 'search') { if (typeof renderSearch === 'function') renderSearch(); }
   else if (r.name === 'stats') renderStats();
-  else if (r.name === 'mastery') { if (window.MASTERY) MASTERY.render(); else $('view').innerHTML = '<div class="card"><div class="empty">掌握度模块没加载（mastery.js）。</div></div>'; }
   else if (r.name === 'cal') renderCal();
   else if (r.name === 'report') { if (typeof renderReport === 'function') renderReport(); }
   else if (r.name === 'kb') { if (typeof renderKb === 'function') renderKb(); }
@@ -3917,15 +3938,11 @@ function renderInner() {
   else if (r.name === 'exam') { if (typeof renderExam === 'function') renderExam(r.bankId); }
   else if (r.name === 'qlist') { if (window.CAT && CAT.qlistRender) CAT.qlistRender(r.bankId); else $('view').innerHTML = '<div class="card"><div class="empty">题目管理模块没加载（cat.js）。</div></div>'; }
   else if (r.name === 'chat') { if (window.CHAT && CHAT.render) CHAT.render(); else $('view').innerHTML = '<div class="card"><div class="empty">AI 对话模块没加载（chat.js）。</div></div>'; }
-  else if (r.name === 'notes') { if (window.LECNOTES && window.LECNOTES.render) window.LECNOTES.render(); else $('view').innerHTML = '<div class="card"><div class="empty">笔记模块没加载（notes.js）。</div></div>'; }
+  else if (r.name === 'notes') { $('appTitle').textContent = '知识点笔记'; if (window.LECNOTES && window.LECNOTES.render) window.LECNOTES.render(); else $('view').innerHTML = '<div class="card"><div class="empty">笔记模块没加载（notes.js）。</div></div>'; }
   else if (r.name === 'cards') { if (window.CARDS && CARDS.render) CARDS.render(r.bankId); else $('view').innerHTML = '<div class="card"><div class="empty">考点卡模块没加载（cards.js）。</div></div>'; }
   else if (r.name === 'lec') { renderLecPage(r.key); }
   else renderQuiz(r.bankId);
   markTop(r.name);
-    try {
-      const v = document.getElementById('view');
-      if (v) { v.classList.remove('view-in'); void v.offsetWidth; v.classList.add('view-in'); }
-    } catch (e) {}
   try { uiPaintBadge(); } catch (e) {}
   viewEnter(r);
 }
@@ -4001,10 +4018,10 @@ function skelDrop() {
 /* 备份提醒：本机浏览器数据一旦被清就没了，没备份过或超过 7 天就提示一下 */
 function backupHint() {
   const last = +readLS(BACKUP_KEY, 0) || 0;
-  if (!last) return '<div class="note err" style="margin:0 0 10px">还没有导出过备份。清一次浏览器缓存、或者换设备，刷题记录就全没了，建议现在导出一份。</div>';
-  const days = Math.floor((Date.now() - last) / 86400000);
-  if (days >= 7) return '<div class="note" style="margin:0 0 10px">上次备份是 ' + days + ' 天前（' + fmtTime(last) + '），建议再导出一份。</div>';
-  return '<div class="small muted" style="margin:0 0 10px">上次备份：' + fmtTime(last) + '</div>';
+  if (!last) return '<div class="small muted" style="margin:0 0 10px">还没有导出过备份</div>';
+  const d = new Date(last), now = new Date();
+  const y = d.getFullYear() === now.getFullYear() ? '' : (d.getFullYear() + '年');
+  return '<div class="small muted" style="margin:0 0 10px">上次备份：' + y + (d.getMonth() + 1) + '月' + d.getDate() + '日</div>';
 }
 
 /* 今日学习看板：今日已答 / 今日正确率 / 连续刷题天数 */
@@ -4178,21 +4195,16 @@ function pushDueDays(days) {
   try { render(); } catch (e) {}
 }
 function pushDueLast() { pushDueDays(+SET.srsPushDays || 1); }
-/* 通用的「几天后」选择器：先选 1/3/7/14/30，或自己填 1–60 */
+/* 通用的「几天后」选择器：先选 1/3/7/14/30 */
 function askDays(title, desc, cb) {
   const cur = Math.max(1, Math.min(60, +SET.srsPushDays || 1));
   const items = [1, 3, 7, 14, 30].map(function (d) {
     return { value: d, label: d === 1 ? '明天（1 天）' : (d + ' 天后'), note: d === cur ? '上次用的' : '' };
   });
-  items.push({ value: 'custom', label: '自己定几天…', note: '1–60 天' });
   if (!(window.BFUI && BFUI.pick)) { cb(cur); return; }
   BFUI.pick({ title: title, desc: desc, items: items }).then(function (v) {
     if (v == null) return;
-    if (v !== 'custom') { cb(v); return; }
-    const ask = (window.BFUI && BFUI.prompt)
-      ? BFUI.prompt({ title: '几天后再复习', desc: '填 1–60 之间的整数', value: String(cur), hint: '例：5 就表示 5 天后', test: function (x) { const m = +x; return (m >= 1 && m <= 60 && Math.round(m) === m) ? '' : '填 1–60 的整数'; } })
-      : Promise.resolve(String(cur));
-    ask.then(function (x) { if (x != null) cb(x); });
+    cb(v);
   });
 }
 /* 答题界面：只把「这一道题」的复习时间挪到 N 天后（不动别的卡、不删记录） */
@@ -4321,26 +4333,6 @@ function renderHome() {
   }
 
 
-  function homeNotesHtml() {
-    let list = [];
-    try {
-      const d = JSON.parse(localStorage.getItem('qbank.lec.notes.v1') || '{"list":[]}');
-      list = (d.list || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 3);
-    } catch (e) {}
-    if (!list.length) return '';
-    return '<div class="hn-wrap" aria-label="知识点笔记">'
-      + '<div class="hn-hd"><b>知识点笔记</b><a href="#/notes">全部 ›</a></div>'
-      + '<div class="hn-list">' + list.map(n => {
-          const title = (n.ov && n.ov.title) || n.sel || (n.items && n.items[0] && n.items[0].name) || '未命名笔记';
-          const src = (n.items && n.items[0]) ? (n.items[0].name || '') : '';
-          const kws = (n.keys || []).slice(0, 2).join(' · ');
-          return '<a class="hn-card" href="#/notes">'
-            + '<b>' + esc(title) + '</b>'
-            + '<span>' + esc(kws || src || '点开看正文') + '</span>'
-            + '</a>';
-        }).join('') + '</div></div>';
-  }
-
   $('view').innerHTML = `
     <div class="hero">
       ${resumeHtml}
@@ -4366,7 +4358,6 @@ function renderHome() {
         <div class="stat-foot">${banks.length} 个题库<span>·</span>${favN} 收藏<a class="sc-link" href="#/stats" data-go="#/stats" title="打开学习统计（数据中心）">学习统计 <i>›</i></a></div>
       </div>
       ${homeSyncHintHtml()}
-      ${homeNotesHtml()}
       <div class="hstat today">
         <div><b>${TODAY.dNum}</b>今日已答</div>
         <div><b>${TODAY.dNum ? Math.round(TODAY.dOk / TODAY.dNum * 100) : 0}%</b>今日正确率</div>
@@ -4379,22 +4370,18 @@ function renderHome() {
       <button class="btn primary" id="toImport">＋ 导入 / 新建题库</button>
       ${dueN ? `<button class="btn primary" id="toReview">今日复习 ${srsCap && dueN > srsCap ? srsCap + ' / ' + dueN : dueN} 题</button>` : ''}
       <button class="btn" id="toRand">随机抽 30 题</button>
-      <button class="btn" id="toNotes" title="你在讲义里标记过的知识点汇总，可搜索 / 筛选 / 批量管理">📚 知识点笔记</button>
       <button class="btn" id="toUpload" title="上传题库文件（.json / 纯文本），也可以直接粘贴题目">⬆ 上传题库</button>
     </div>
-    ${dueDiagHtml(dueN)}
     <div class="toolbar sub">
       <button class="btn" id="toWrong">错题本${wrongN ? '（' + wrongN + (dueN ? ' · 待复习 ' + dueN : '') + '）' : ''}</button>
       <button class="btn" id="toFav">收藏${favN ? '（' + favN + '）' : ''}</button>
       <button class="btn" id="toSearch">搜索题目<span class="kbd">/</span></button>
       <button class="btn" id="toStats">学习统计</button>
       <button class="btn" id="toHelp">快捷键<span class="kbd">?</span></button>
-      <span class="small muted" id="storeUse" style="flex:1;min-width:180px">本机占用约 ${(bytes / 1024 / 1024).toFixed(2)} MB</span>
     </div>
     ${papers.length ? `<h2 class="sec">临时套卷</h2>${paperList}` : ''}
     <h2 class="sec" id="secBanks">我的题库</h2>
     ${list || '<div class="card"><div class="empty">还没有题库，点上面的按钮加一个吧。</div></div>'}
-    ${dueDiagHtml(dueN)}
     <div class="card" style="margin-top:16px">
       <div class="name" style="font-weight:700;margin-bottom:6px">数据备份</div>
       ${backupHint()}
@@ -4413,11 +4400,9 @@ function renderHome() {
   on('toFav', () => go('#/fav'));
   on('toSearch', () => go('#/search'));
   on('toRand', () => randomPaper(baseBanks(), 30));
-  on('toNotes', () => go('#/notes'));
   on('toStats', () => go('#/stats'));
   on('toHelp', showHelp);
   on('toReview', () => startReview(60));
-  on('dueDiagClean', () => cleanOrphanAns());
   on('toResume', () => { if (last) startBank(last.bank.id); });
   on('expAll', exportAllData);
   on('impAll', () => $('impAllFile').click());
@@ -5090,7 +5075,7 @@ const _STEMC = new Map();
    1000 多题 + 长题干时能吃掉近一秒。这里只在「同一题库翻题」时替换真正会变的区块，
    静态的抽屉/快捷键/悬浮宿主保持不动。失败就退回整块重写。 ===== */
 let __QFAST_BANK = '';
-const __QFAST_PARTS = ['.qmode', '.qhead', '.vstrip', '#qBody', '.actions', '#fb'];
+const __QFAST_PARTS = ['.qmode', '.qhead', '.qz-prog', '.vstrip', '#qBody', '.actions', '#fb'];
 function __applyQuizHtml(html, bank) {
   const view = document.getElementById('view');
   const sig = String((bank && bank.id) || '');
@@ -5591,15 +5576,13 @@ function renderQuiz(bankId) {
   }).join('');
 
   const pos = pool.findIndex(x => String(x.id) === String(q.id)) + 1;
+  const __pp = pool.length > 1 ? Math.round((Math.max(1, pos) - 1) / (pool.length - 1) * 100) : 100;
   const __quizHtml = `
     <div class="card qcard">
-      <div class="qgrip" id="qdBar" title="按住拖动题目卡片；点一下浮起 / 还原"><i></i></div>
       ${attRailHtml(fk)}
       <div class="qmode" aria-label="刷题模式">
-        <button class="chip qm qm-trigger${SET.quizMode !== 'normal' ? ' on' : ''}" id="qmMenu" aria-haspopup="true" aria-expanded="false" title="切换刷题模式（普通 / 速刷 / 背题），以及计时、单手、语音">${
+        <button class="chip qm qm-trigger${SET.quizMode !== 'normal' ? ' on' : ''}" id="qmMenu" aria-haspopup="true" aria-expanded="false" title="切换刷题模式（普通 / 速刷 / 背题），以及计时、语音">${
           (QUIZ_MODES.find(function (x) { return x[0] === SET.quizMode; }) || QUIZ_MODES[0])[1]} <span class="qm-car">▾</span></button>
-        <button class="chip qm hand${SET.hand && SET.hand !== 'off' ? ' on' : ''}" id="btnHand" title="单手刷题：选项和翻页按钮放大、贴到拇指区；再点一下换左右手（左手 / 右手 / 关）">${
-              SET.hand === 'left' ? '🤙 左手' : SET.hand === 'right' ? '🤚 右手' : '🤚 单手'}</button>
         ${speed && SET.speedSec > 0 && !locked ? `<span class="sp-clock" id="spClock" title="速刷限时：超时算答错">⏱ ${SET.speedSec}s</span>` : ''}
         <div class="qm-pop" id="qmPop" hidden>
           <div class="qm-pop-t">模式</div>
@@ -5607,7 +5590,7 @@ function renderQuiz(bankId) {
             ${QUIZ_MODES.map(([mk, mt]) => `<button class="chip qm${SET.quizMode === mk ? ' on' : ''}" data-qm="${mk}" title="${
               mk === 'normal' ? '普通模式：点选项判分，看解析' :
               mk === 'speed' ? '速刷模式：答对直接跳下一题，答错停下看解析' :
-              '背题模式：不要求作答，直接看答案和解析（不写任何作答记录，不熟就点 ★ 收藏）'}">${mt}</button>`).join('')}
+              '背题模式：直接看答案和解析，不记作答'}">${mt}</button>`).join('')}
           </div>
           <div class="qm-pop-t">辅助</div>
           <div class="qm-pop-row">
@@ -5617,7 +5600,8 @@ function renderQuiz(bankId) {
           </div>
         </div>
         <span class="spacer-grow"></span>
-        <span class="qm-hint small muted">${recite ? '背题：直接看答案，不记作答' : speed ? '速刷：答对自动跳，答错停下' : ''}</span>
+        <button class="btn fav-btn${faved ? ' on' : ''}" id="btnFav" title="${faved ? '取消收藏' : '收藏这道题'}">${faved ? '★' : '☆'}</button>
+        <button class="btn focus-btn${SET.focus ? ' on' : ''}" id="btnFocus" title="专注模式：把顶栏和底栏收起来，只看题目（Esc 退出）">⛶</button>
       </div>
       <div class="qhead">
         <span class="qno">第 ${qNo(q, pool)} 题</span>
@@ -5629,17 +5613,14 @@ function renderQuiz(bankId) {
         ${!recite && rec && rec.tries ? `<span class="tag g">本题作答 ${rec.tries} 次 · 错 ${rec.wrong || 0} 次</span>` : ''}
         ${!recite && rec ? revLine(fk, true) : ''}
         <span class="spacer-grow"></span>
-        <button class="btn focus-btn${SET.focus ? ' on' : ''}" id="btnFocus" title="专注模式：把顶栏和底栏收起来，只看题目（Esc 退出）">⛶ 专注</button>
-        <button class="btn qn-open${((QTN[fk] || {}).text || '').trim() ? ' has-qn' : ''}" id="btnQn" title="口诀 / 思路便签：独立浮窗，可拖动、右下角可拉大小；只在这个页面出现">✎ 口诀</button>
-        <button class="btn fav-btn${faved ? ' on' : ''}" id="btnFav">${faved ? '★' : '☆'}<span class="fav-t">${faved ? ' 已收藏' : ' 收藏'}</span></button>
         <span class="qtools" data-noswipe>
-        <button class="btn pip-entry" id="pipEntry" style="display:none" title="小窗：把这道题单独拉到旁边对照">小窗</button>
-        <button class="btn sim-btn" id="btnSim" title="相似题：在这一题库里找你容易混淆/考同一考点的题，可让 AI 再挑一遍">🔍 相似题</button>
-        <button class="btn ink-btn" id="btnInk" title="批注：在题目上随手画，笔迹跟着这道题走（只存本机）">✎ 批注</button>
-        <button class="btn shuf-btn${SET.shufOpts ? ' on' : ''}" id="btnShuf" title="选项打乱：只改选项的显示顺序，字母牌和答案不变（解析里说的「A 项」还是同一个选项）。点一下开、再点一下关（恢复原顺序）；同一道题下一轮作答会自动换一种顺序，免得记住位置"'>🔀 ${SET.shufOpts ? '已打乱' : '打乱选项'}</button>
-        <button class="btn dedup-btn${SET.dedupe ? ' on' : ''}" id="btnDedup" title="过滤重复题：同一个题集里题干、选项几乎一样的题（比如题库被导入两遍）只留最先出现的那道；解析可以不同。点一下开、再点一下关，不改题库文件">🧹 ${SET.dedupe ? '已去重' : '过滤重复'}</button>
-        <button class="btn copy-btn" id="btnCopyQ" title="一键复制这道题的全部信息：题干 / 选项 / 答案 / 解析 / 出处与作答统计（直接贴给 AI 或笔记）">📋 复制</button>
+        <button class="btn sim-btn ico" id="btnSim" title="相似题">🔍</button>
+        <button class="btn shuf-btn ico${SET.shufOpts ? ' on' : ''}" id="btnShuf" title="选项打乱：只改显示顺序，字母和答案不变">🔀</button>
+        <button class="btn dedup-btn ico${SET.dedupe ? ' on' : ''}" id="btnDedup" title="过滤重复题">🧹</button>
         </span>
+      </div>
+      <div class="qz-prog" id="qzProg" data-noswipe role="slider" aria-label="答题进度：点一下或拖动跳到对应题" aria-valuemin="1" aria-valuemax="${pool.length}" aria-valuenow="${Math.max(1, pos || 1)}" title="像刷短视频的进度条：点一下 / 拖动，跳到对应题">
+        <i class="qzp-tr"></i><i class="qzp-fill" style="width:${__pp}%"></i><b class="qzp-knob" style="left:${__pp}%"></b>
       </div>
       <div class="vstrip" id="vStrip"></div>
       <div class="qtwo">
@@ -5653,33 +5634,36 @@ function renderQuiz(bankId) {
       </div>
       <div class="actions qz-more">
         ${qType(q, ansOf(fk, q)) === 'X' ? `<button class="btn primary" id="doSubmit" ${locked || !picked.length ? 'disabled' : ''}>提交答案</button>` : ''}
-        <button class="btn" id="doMore" title="改解析 / 改答案 / AI 解析 / AI 变式题 —— 这些管理动作收进抽屉里，不摊在题目下面">⋯ 更多</button>
-        <button class="btn" id="doLec" title="讲义页：按科目挑讲义、翻到对应页，直接看预渲染好的原页图（秒开，不用下 PDF）">📖 讲义</button>
+        <button class="btn" id="doMore" title="改解析 / 改答案 / AI 解析 / AI 变式题 —— 这些管理动作收进抽屉里，不摊在题目下面">⋯</button>
+        <button class="btn" id="doLec" title="书本页：按科目挑书本、翻到对应页，直接看预渲染好的原页图（秒开，不用下 PDF）">📚</button>
         <span class="srcjump" id="srcJump" hidden></span>
       </div>
       <div class="qsheet" id="qSheet" hidden>
         <div class="qsheet-scrim" data-qsheet="0"></div>
         <div class="qsheet-panel" role="dialog" aria-label="这题的管理动作">
           <div class="grip"></div>
-          <div class="qsheet-cap">这题还能做什么</div>
+          <div class="qsheet-cap"><span>这题还能做什么</span><button type="button" class="qsheet-x" data-qsheet="0" aria-label="关闭" title="关闭">×</button></div>
           <div class="qsheet-grid">
+            <div class="qsheet-sub">作答</div>
             <button class="btn" id="doRedo">再答一次</button>
             <button class="btn" id="doUndoLast" title="撤销刚才那次判分：恢复成没答过的样子（已经翻到下一题也会带你回来）">↩ 撤销上一题回答</button>
-            <button class="btn" id="doQDays" title="定这一道题下次什么时候再复习（1–60 天后；记录都留着）">🗓 几天后再复习</button>
+            <button class="btn" id="doQDays" title="定这道题下次什么时候再复习（1–60 天后；记录都留着）">🗓 几天后再复习</button>
+            <div class="qsheet-sub">题目</div>
             <button class="btn" id="doNote">${custom ? '改解析（已自定义）' : '改解析'}</button>
             <button class="btn" id="doFix" title="题库答案写错了 / 自己点错了：可以在这里改，只影响本机的判分">${fixedAns ? '改答案（已修正）' : '改答案'}</button>
             ${editT ? '<button class="btn" id="doEditQ" title="直接改这道题的题干 / 选项 / 答案 / 解析（内置题库改的是本机补丁，不动 banks 文件）">✎ 改题目</button>' : ''}
+            <div class="qsheet-sub">AI</div>
             <button class="btn" id="doAI" title="让 AI 写解析（可以带上本地知识库的资料）">AI 解析</button>
             <button class="btn" id="doVariant" title="让 AI 照这道题出几道同考点的新题（变式题），还能跟库里相似的老题并排对比">AI 变式题</button>
+            <div class="qsheet-sub">错题本</div>
             <button class="btn" id="doWrongToggle" title="手动把这道题放进 / 移出错题本（不影响作答记录里的对错次数）">${(ANS[fk] && ANS[fk].wrong) ? '↩ 移出错题本' : '＋ 加入错题本'}</button>
             ${bank.virtualTag ? '<button class="btn" id="doTagOff" title="只把「' + esc(bank.virtualTag) + '」这个标签从这道题上摘掉：题目还在原题库里，别的分类不受影响">🏷 只在「' + esc(bank.virtualTag) + '」里移除</button>' : ''}
             ${delT ? '<button class="btn danger" id="doDelQ" title="' + (bank.virtualTag ? '从原题库里永久删掉这道题（所有分类里都会消失）' : '把这道题从题库里永久删掉（它的作答记录 / 收藏 / 解析会一起清）') + '">' + (bank.virtualTag ? '🗑 删除这道题' : '🗑 删除本题') + '</button>' : ''}
             <div class="qsheet-sub">整个题库</div>
-            <button class="btn" id="btnBoard" title="空白板：一张干净的白纸，可以随手写/画，成品存进手稿历史">▦ 白板</button>
             <button class="btn" id="doRedoBank" title="重做这道题库（整库或只重做错题，作答记录与错次都保留）">↻ 重做</button>
             <button class="btn" id="doExport" title="导出题目：挑题、排序、导出 HTML 或打印成 PDF（可带批注）">⇩ 导出</button>
           </div>
-          <button class="btn" data-qsheet="0">取消</button>
+          <button class="btn qsheet-cancel" data-qsheet="0">取消</button>
         </div>
       </div>
       <div class="fb" id="fb"></div>
@@ -5700,6 +5684,42 @@ function renderQuiz(bankId) {
     </div>`;
   __applyQuizHtml(__quizHtml, bank);
   try { __lazyQuizImgs(); } catch (eLi) {}
+  /* m26462：答题页进度条（像刷短视频）：点一下 / 拖动，跳到对应那一题 */
+  (function bindQzProg() {
+    const pr = $('qzProg');
+    if (!pr) return;
+    const seek = (clientX) => {
+      const el = document.getElementById('qzProg');
+      const bn = bankById(QZ.bankId); if (!el || !bn) return;
+      const list = poolOf(bn); if (list.length < 2) return;
+      const r = el.getBoundingClientRect(); if (!r.width) return;
+      const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      const i = Math.min(list.length - 1, Math.round(f * (list.length - 1)));
+      const nx = list[i]; if (!nx) return;
+      if (String(nx.id) === String(QZ.cur)) return;
+      if (typeof richFlush === 'function') richFlush();
+      QZ.cur = nx.id;
+      writeLS('qbank.last.' + bn.id, QZ.cur);
+      render();
+    };
+    window.__qzSeek = seek;
+    pr.onpointerdown = (ev) => {
+      if (ev.button && ev.button !== 0) return;
+      ev.preventDefault();
+      window.__qzDragging = true;
+      seek(ev.clientX);
+    };
+    if (!window.__qzSeekBound) {
+      window.__qzSeekBound = true;
+      const mv = (ev) => { if (window.__qzDragging && window.__qzSeek) window.__qzSeek(ev.clientX); };
+      window.addEventListener('pointermove', mv, { passive: true });
+      const stop = () => { window.__qzDragging = false; };
+      window.addEventListener('pointerup', stop, true);
+      window.addEventListener('pointercancel', stop, true);
+      window.addEventListener('mouseup', stop, true);
+      window.addEventListener('blur', stop);
+    }
+  })();
 
   $('view').querySelectorAll('[data-qm]').forEach(el => el.onclick = () => uiQuizMode(el.dataset.qm));
   /* web791：模式收进一个下拉；点外面 / 点任意一项都收起 */
@@ -5707,7 +5727,7 @@ function renderQuiz(bankId) {
     const m = $('qmMenu'), pop = $('qmPop');
     if (!m || !pop) return;
     m.onclick = (e) => { e.stopPropagation(); const open = pop.hidden; pop.hidden = !open; m.setAttribute('aria-expanded', String(open)); };
-    pop.addEventListener('click', (e) => { if (e.target.closest('[data-qm],#btnQTime,#btnHand,#btnVoice')) { pop.hidden = true; m.setAttribute('aria-expanded', 'false'); } });
+    pop.addEventListener('click', (e) => { if (e.target.closest('[data-qm],#btnQTime,#btnVoice')) { pop.hidden = true; m.setAttribute('aria-expanded', 'false'); } });
     if (!window.__qmOutside) {
       window.__qmOutside = true;
       document.addEventListener('pointerdown', (e) => {
@@ -5718,7 +5738,6 @@ function renderQuiz(bankId) {
       }, true);
     }
   })();
-  const hb = $('btnHand'); if (hb) hb.onclick = () => uiHandCycle();
   /* 「⋯ 更多」抽屉必须挂在 body 下：面板磨砂（backdrop-filter）会给卡片生成包含块，
      .qsheet 的 position:fixed 会被困在卡片里 → 被底栏盖住 / 答题后整块看不见。
      旧的那份（上一次渲染挂在 body 上的）先删，避免 id 重复。 */
@@ -5732,7 +5751,6 @@ function renderQuiz(bankId) {
     /* 重画后抽屉默认是收起的，顺手把滚动锁解开（不然「再答一次」后页面上下滑不动） */
     if (!cur || cur.hasAttribute('hidden')) document.body.classList.remove('sheet-open');
   })();
-  uiQuizFloat();                 /* 题目区块可拖动吸附（第 4 条） */
   /* 第 5 条修正：考点标签回到正文内联（原来那样），不再往 body 挂浮动面板
      —— 挂 body 的整页可见 + 面板里的按钮点不动，都是它带来的。 */
   document.querySelectorAll('body > .tagdock, body > .tagpill').forEach(el => el.remove());
@@ -5753,10 +5771,7 @@ function renderQuiz(bankId) {
      题目有预存参考资料时直接显示，没有就收起来。 */
   if (typeof aiSrcShowSaved === 'function') { try { aiSrcShowSaved(fk); } catch (e) {} }
   else if (typeof paintSrcJump === 'function') { try { paintSrcJump(); } catch (e) {} }
-  if (window.INK) {
-    try { if (INK.isEditing && INK.isEditing()) INK.rebind(); else INK.paint(bank, q); } catch (e) {}
-  }
-  paintInkDot();
+  if (window.__hlApply) { try { window.__hlApply(bank, q); } catch (e) {} }
 
   $('view').querySelectorAll('[data-qsheet]').forEach(el => el.onclick = () => qSheetToggle(false));
   document.querySelectorAll('#qSheet [data-qsheet]').forEach(el => el.onclick = () => qSheetToggle(false));
@@ -5803,8 +5818,6 @@ function renderQuiz(bankId) {
     askDays('这道题几天后再复习？', '只改这道题的复习排期：题目、作答记录、错题本都不动。', (n) => pushQDays(n, bank, q));
   });
   on('doRedo', () => { qSheetToggle(false); redo(bank, q); });
-  on('btnInk', () => { if (window.INK) INK.annotation(bank, q); else toast('画板模块没加载（ink.js）', 1800, 'bad'); });
-  on('btnCopyQ', () => copyCurQuestion());
   on('btnShuf', () => {
     SET.shufOpts = !SET.shufOpts;
     if (SET.shufOpts) SET.shufSeed = (SET.shufSeed || 0) + 1;   /* 每次打开都换一种顺序 */
@@ -5823,7 +5836,6 @@ function renderQuiz(bankId) {
   on('btnSim', () => { if (window.SIMQ) SIMQ.toggle(); else toast('相似题模块没加载（sim.js）', 1800, 'bad'); });
   on('btnMap', () => { if (window.MAPQ) MAPQ.toggle(); else toast('脑图模块没加载（map.js）', 1800, 'bad'); });
 
-  on('btnBoard', () => { if (window.INK) INK.board(); else toast('画板模块没加载（ink.js）', 1800, 'bad'); });
   on('doRedoBank', () => { qSheetToggle(false); redoSheet(bank, q); });
   on('doExport', () => { qSheetToggle(false); if (window.EXP) EXP.open(bank); else toast('导出模块没加载（exp.js）', 1800, 'bad'); });
   /* 工具行与抽屉里是两颗同名 id 的按钮，必须逐个绑，$() 只拿第一个 */
@@ -5992,6 +6004,7 @@ function renderQuiz(bankId) {
     if (a && !a.redo) { done++; if (a.ok) ok++; }
     if (isWrongRec(a)) wr++;
   });
+  $('stat').style.display = '';
   $('stat').textContent = `${done}/${bank.questions.length}${wr ? ' · 错' + wr : ''}`;
   $('bar').style.width = (done / bank.questions.length * 100) + '%';
   /* 筛选条的计数是全库统计，题多时几十毫秒起。先让新题画出来，
@@ -6301,7 +6314,7 @@ function toggleFav(k, btn) {
   if (b) {
     const on = !!FAV[k];
     if (b.classList.contains('tiny')) b.textContent = on ? '★' : '☆';
-    else { b.classList.toggle('on', on); b.textContent = on ? '★ 已收藏' : '☆ 收藏'; }
+    else { b.classList.toggle('on', on); b.textContent = on ? '★' : '☆'; b.title = on ? '取消收藏' : '收藏这道题'; }
     return;
   }
   render();
@@ -7032,7 +7045,7 @@ function renderSrc0(bank) {
       const np2 = $('srcPanel'); if (np2) np2.scrollTop = QZ.srcScroll || 0;
     };
   });
-  on('srcAll', () => srcSet(bank, rows.map(x => x.name)));
+  on('srcAll', () => srcSet(bank, rows.filter(x => x.n > 0).map(x => x.name)));
   on('srcNone', () => srcSet(bank, []));
   on('srcReset', () => srcClear(bank));
   /* 2026-11-18：来源筛选不再有「是否全局」的开关，永远全局 */
@@ -7524,6 +7537,9 @@ function srsGradeSet(k, grade, bank) {
     rec.rq = keepRq;
   }
   const r = srsApplyGrade(rec, grade, Date.now());
+  /* m28257：选「模糊（蒙对 / 猜对）」= 自动记进错题本，不再多问一句 */
+  if (grade === '模糊' && !((rec.wrong || 0) > 0)) { rec._gw = 0; rec._gf = rec.fixed ? 1 : 0; rec.wrong = 1; rec.fixed = 0; }
+  if (grade === '模糊') rec.guess = 1;
   saveAns();
   if (r.requeue) {
     try { if (LIVE_PAPER && LIVE_PAPER.kind === 'review') LIVE_PAPER.day = null; } catch (e) {}
@@ -7760,8 +7776,7 @@ function uiQuizMode(m) {
   SET.quizMode = m; writeLS(LS.set, SET);
   uiSpeedStop();
   render();
-  toast(m === 'speed' ? '⚡ 速刷模式：答对自动跳，答错停下看解析' :
-    m === 'recite' ? '📖 背题模式：直接看答案和解析，不记作答' : '普通模式：点选项判分', 1900, 'ok');
+  toast(m === 'speed' ? '⚡ 速刷模式：答对自动跳，答错停下看解析' : (m === 'recite' ? '📖 背题模式：直接看答案和解析，不记作答' : '普通模式：点选项判分'), 1900, 'ok');
 }
 
 /* 速刷的浮层和计时：一次只留一份，换题 / 切模式 / 「停下看解析」都要收干净 */
@@ -7923,7 +7938,7 @@ function _pickLabel(q, fk, sel) {
 
 /* 解析上方的「一键整理格式」小工具条 */
 function expTidyBarHtml(fk) {
-  return '<div class="exp-tidy-bar"><button class="btn tiny" id="aiTidyExp" data-fk="' + esc(fk) + '" title="AI 把这段解析的排版整理干净：不增删内容、不改答案，原来加粗/高亮的重点仍然是重点；整理结果存成「自定义解析」，不满意可以点开解析手动改">✨ 一键整理格式</button><span class="small muted" id="aiTidyHint"></span></div>';
+  return '<div class="exp-tidy-bar"><button class="btn tiny" id="aiTidyExp" data-fk="' + esc(fk) + '" title="AI 把这段解析整理通顺：去掉没意义的话、理顺病句，医学内容不变；结果存成「自定义解析」">✨ 一键格式</button><span class="small muted" id="aiTidyHint"></span></div>';
 }
 
 /* 一键整理解析格式（AI）：只整理 Markdown 排版，不增删内容、不改答案；
@@ -7938,18 +7953,16 @@ async function aiTidyExp(bank, q, fk, btn, hint) {
   }
   const oldBtn = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '✨ 整理中…'; }
-  if (hint) hint.textContent = 'AI 正在整理格式（只改排版，不改内容）…';
   const sys = [
-    '你是医学题解析的 Markdown 排版整理器。',
-    '只整理排版，让结构清楚好读；不得增、删、改写原文内容。',
+    '你是医学题解析的 Markdown 整理器。',
+    '任务：把这段解析整理清楚、通顺。删掉没有实际信息量的空话、重复啰嗦的表述（如「如下所示」「综上所述」这类填充），把不通顺、口语化、断句混乱的病句改成通顺的书面语句子；医学结论、数值、机制、答案都不能改。',
     '铁律：',
-    '1. 原文每一条要点、数字、剂量、单位、药名、机制、口诀都必须原样保留；不得概括、合并、翻译或改写。',
-    '2. 原文的重点必须保持为重点：**加粗** 仍然加粗，==高亮== 仍然高亮；不得去掉、不得降级成普通文字。',
-    '3. 原来的层级照旧：标题、编号（1. 2. 3.）、列表（- / •）、表格、引用保持对应结构，只修排版——统一全角/半角符号、去掉多余空格空行、把挤在一行的列表拆成规范 Markdown 列表、把「1、2、」统一成「1. 」、把「•」统一成「- 」。',
+    '1. 所有考点、数字、剂量、单位、药名、机制、口诀必须原样保留；不得增删医学内容、不得概括合并、不得改答案。',
+    '2. 原文的重点保持为重点：**加粗** 仍然加粗，==高亮== 仍然高亮；不得去掉或降级。',
+    '3. 原来的层级照旧：标题、编号（1. 2. 3.）、列表（- / •）、表格、引用保持对应结构；统一全角/半角符号、去掉多余空格空行、把挤在一行的列表拆成规范 Markdown 列表、把「1、2、」统一成「1. 」、把「•」统一成「- 」。',
     '4. 涉及选项字母（如「A 项错误」「正确的是 B」）原样保留，不得改字母。',
-    '5. 不要添加新的标题、前言、结语、解释或评语；直接输出整理后的 Markdown 正文。',
-    '6. 不要用 ``` 代码块包裹输出。',
-    '7. 原文若是纯文本段落，就保持段落；不要凭空加标题层级或图表。'
+    '5. 直接输出整理后的 Markdown 正文，不要加新的标题、前言、结语或解释；不要用 ``` 代码块包裹。',
+    '6. 原文若是纯文本段落，就保持段落；不要凭空加标题层级或图表。'
   ].join('\n');
   const CHUNK = 6000;
   const pieces = (function (s0) {
@@ -7967,7 +7980,6 @@ async function aiTidyExp(bank, q, fk, btn, hint) {
   try {
     const parts = [];
     for (let i = 0; i < pieces.length; i++) {
-      if (pieces.length > 1 && hint) hint.textContent = 'AI 正在整理格式（第 ' + (i + 1) + ' / ' + pieces.length + ' 段）…';
       const ask = (pieces.length > 1 ? '这是解析的第 ' + (i + 1) + ' / ' + pieces.length + ' 段：只整理这一段，不要补写别段内容。\n\n' : '')
         + '【需要整理的解析原文】\n' + pieces[i];
       const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: ask }], null, null, { stream: false, temp: 0.1 });
@@ -7988,9 +8000,36 @@ async function aiTidyExp(bank, q, fk, btn, hint) {
   } catch (err) {
     const info = (typeof aiErrInfo === 'function') ? aiErrInfo(err) : { msg: String((err && err.message) || err), hint: '' };
     toast('整理失败：' + info.msg + (info.hint ? '　' + info.hint : ''), 4200, 'bad');
-    if (btn) { btn.disabled = false; btn.textContent = oldBtn || '✨ 一键整理格式'; }
+    if (btn) { btn.disabled = false; btn.textContent = oldBtn || '✨ 一键格式'; }
     if (hint) hint.textContent = '';
   }
+}
+
+/* m27006：清除这道题的累计作答记录（答题页「累计作答 …」旁的 ↺ 图标按钮） */
+function clearAnsRec(bank, q) {
+  const k = kOf(bank, q);
+  const src = (bank.paper && q._srcKey) ? q._srcKey : null;
+  if (!(k in ANS) && !(src && (src in ANS))) { toast('这道题还没有累计作答记录'); return; }
+  if (!confirm('确定清除这道题的累计作答记录吗？\n\n作答次数、错题次数、正确率和复习排期都会一起清掉。')) return;
+  const snap = ANS[k] ? JSON.parse(JSON.stringify(ANS[k])) : null;
+  const snapS = (src && ANS[src]) ? JSON.parse(JSON.stringify(ANS[src])) : null;
+  delete ANS[k]; if (typeof tombAdd === 'function') tombAdd('ans', k);
+  if (src && snapS) { delete ANS[src]; if (typeof tombAdd === 'function') tombAdd('ans', src); }
+  try { if (QZ.pending) delete QZ.pending[q.id]; } catch (e1) {}
+  if (LAST_JUDGE && String(LAST_JUDGE.bankId) === String(bank.id) && String(LAST_JUDGE.qid) === String(q.id)) LAST_JUDGE = null;
+  saveAns();
+  try { invalidateBanks(); } catch (e2) {}
+  try { uiPaintBadge(); } catch (e3) {}
+  render();
+  toast('已清除这道题的累计作答记录（可以重新作答）', 5000, '', {
+    label: '撤销',
+    fn: function () {
+      if (snap) { ANS[k] = snap; if (typeof tombDel === 'function') tombDel('ans', k); }
+      if (snapS) { ANS[src] = snapS; if (typeof tombDel === 'function') tombDel('ans', src); }
+      saveAns(); try { invalidateBanks(); } catch (e4) {} render();
+      toast('已恢复这道题的作答记录', 1400, 'ok');
+    }
+  });
 }
 
 function showFb(bank, q) {
@@ -8003,23 +8042,14 @@ function showFb(bank, q) {
   let extra = '';
   if (bank.paper && q._srcKey && ANS[q._srcKey]) {
     const s = ANS[q._srcKey];
-    extra = `<div class="small muted" style="margin-bottom:6px">原题累计：作答 ${s.tries || 0} 次 · 错 ${s.wrong || 0} 次 · 正确率 ${rateOf(s)}%</div>`;
+    extra = `<div class="small muted" style="margin-bottom:6px">累计：作答 ${s.tries || 0} 次 · 错 ${s.wrong || 0} 次 · 正确率 ${rateOf(s)}%</div>`;
   }
   fb.className = 'fb show ' + (st.ok ? 'ok' : 'bad');
-  const gradeNow = st.grade || (st.ok ? '认识' : '忘记');
-  const gIcon = { '认识': '🙂', '模糊': '🤔', '忘记': '😵' };
-  const gTitle = {
-    '认识': '真会：按正常间隔往后排',
-    '模糊': '蒙对 / 半懂：间隔不长，今天还会再出现一次',
-    '忘记': '不会：按答错算，今天还会再出现一次'
-  };
   fb.innerHTML = `
-    <div class="res">${st.ok ? '✅ 回答正确' : '❌ 回答错误'}</div>
-    <div class="ans">正确答案：<b>${_ansLabel(q, fk)}</b>${hasFix(fk) ? ' <span class="mini-tag" title="这是你手动修正过的答案">已修正</span>' : ''}　你的选择：<b>${_pickLabel(q, fk, st.sel)}</b>　
-      <span class="muted">累计作答 ${st.tries || 1} 次 · 错 ${st.wrong || 0} 次 · 正确率 ${rateOf(st)}%</span></div>
+    <div class="res">${st.ok ? '✅' : '❌'}</div>
+    <div class="ans"><span class="muted">累计作答 ${st.tries || 1} 次 · 错 ${st.wrong || 0} 次 · 正确率 ${rateOf(st)}%</span><button type="button" class="ans-clr" id="fbClrAns" title="清除这道题的累计作答记录（重新开始作答）" aria-label="清除这道题的累计作答记录">↺</button></div>
     <div class="graderow" id="gradeRow">
-      <span class="small muted">这题记得怎么样？</span>
-      ${SRS_GRADES.map(g => `<button class="btn gbtn${g === gradeNow ? ' on' : ''}" data-grade="${g}" title="${gTitle[g]}">${gIcon[g]} ${g}</button>`).join('')}
+      <label class="gchk gchk-big" title="勾选＝这题是蒙对的，自动记入错题本"><span class="gm-big">蒙对了</span><input type="checkbox" id="gradeGuess"${st.guess ? ' checked' : ''}></label>
       <span class="small muted" id="gradeHint"></span>
     </div>
     ${extra}
@@ -8029,6 +8059,7 @@ function showFb(bank, q) {
       : `<div class="exp muted">（已答对，解析已隐藏，可在「设置」中开启）</div>`}
     <div class="fbnext"><button class="btn primary" id="fbNext" title="和底部那个「下一题」一样（Enter 也行）">下一题 →</button>${(LAST_JUDGE && String(LAST_JUDGE.qid) === String(q.id)) ? '<button class="btn" id="fbUndo" title="把这道题恢复成没答过的样子">↩ 撤销上次回答</button>' : ''}</div>`;
   try { fbAutoHide(fb); } catch (e) {}
+  { const clrB = fb.querySelector('#fbClrAns'); if (clrB) clrB.onclick = function () { clearAnsRec(bank, q); }; }
   if (showExp && typeof richBindAll === 'function') richBindAll(fb);   // 方案十：解析块就地可改
   const tidyB = fb.querySelector('#aiTidyExp');
   if (tidyB) tidyB.onclick = () => aiTidyExp(bank, q, fk, tidyB, fb.querySelector('#aiTidyHint'));
@@ -8041,15 +8072,39 @@ function showFb(bank, q) {
       if (g === (srsGradeOf(k) || (st.ok ? '认识' : '忘记'))) return;
       const r = srsGradeSet(k, g, bank);
       if (!r) return;
+      if (g === '模糊') { const gck = fb.querySelector('#gradeGuess'); if (gck) gck.checked = true; }
       gRow.querySelectorAll('[data-grade]').forEach(x => x.classList.toggle('on', x.dataset.grade === g));
       const hint = fb.querySelector('#gradeHint');
       if (hint) hint.textContent = (g === '认识')
         ? ('已排到 ' + (r.ivl || 1) + ' 天后')
-        : (r.requeue ? '已排到后面：今天还会再出现 1 次' : '今天不再出现，' + (r.ivl || 1) + ' 天后再见');
-      toast('这题记为「' + g + '」，排期已更新', 1500, 'ok');
+        : (r.requeue ? '已排到后面：今天还会再出现 1 次' : '今天不再出现，' + (r.ivl || 1) + ' 天后再见') + (g === '模糊' ? ' · 已记入错题本' : '');
+      toast('这题记为「' + g + '」，排期已更新' + (g === '模糊' ? '，已记入错题本' : ''), 1500, 'ok');
       try { uiPaintBadge(); } catch (e) {}
     };
   });
+  /* m30844：「确实」勾选框——勾上＝这题确实是蒙对的，自动记入错题本；取消勾选只回滚这一勾带来的变化 */
+  const gChk = fb.querySelector('#gradeGuess');
+  if (gChk) gChk.onchange = () => {
+    const rec = ANS[k];
+    if (!rec) return;
+    if (gChk.checked) {
+      if (!rec.guess) { rec._gw = (rec.wrong || 0); rec._gf = rec.fixed ? 1 : 0; }
+      rec.guess = 1;
+      rec.wrong = Math.max(1, rec.wrong || 0); rec.fixed = 0; rec.upd = Date.now();
+      toast('已记入错题本', 1500, 'ok');
+    } else if (rec.guess) {
+      rec.guess = 0;
+      if (rec._gw != null) { rec.wrong = rec._gw; rec.fixed = rec._gf ? 1 : 0; delete rec._gw; delete rec._gf; }
+      toast('已取消「蒙对了」标记', 1500);
+    }
+    saveAns();
+    try { invalidateBanks(); } catch (e) {}
+    try { uiPaintBadge(); } catch (e) {}
+    const ansM = fb.querySelector('.ans .muted');
+    if (ansM) ansM.textContent = '累计作答 ' + (rec.tries || 1) + ' 次 · 错 ' + (rec.wrong || 0) + ' 次 · 正确率 ' + rateOf(rec) + '%';
+    const hint = fb.querySelector('#gradeHint');
+    if (hint) hint.textContent = gChk.checked ? '已记入错题本' : '';
+  };
 }
 
 function renderRich(k, text) {
@@ -8100,11 +8155,12 @@ function renderGrid() {
       try { qs.forEach(q => { const a = ANS[kOf(bank, q)]; if (a && a.tries) nDone++; if (a && (+a.wrong) > 0) nWrong++; }); } catch (e) {}
       BFUI.pick({
         title: '导出「' + (bank.title || '题库') + '」的题目',
-        desc: qs.length + ' 题' + (nDone ? ('　·　其中 ' + nDone + ' 题有作答记录') : '　·　还没有作答记录'),
+        desc: '这个题库共 ' + qs.length + ' 题' + (nDone ? ('，其中 ' + nDone + ' 题有作答记录') : '，还没有作答记录')
+          + (nWrong ? ('；做错过的题 ' + nWrong + ' 道（含已订正的）') : '；还没有做错过的题'),
         items: [
-          { value: 'plain', label: '📄 只要题目', note: '题干 / 选项 / 答案 / 解析' },
-          { value: 'stat', label: '📊 带上错误次数与正确率', note: canStat ? ('每题多一行「作答 N 次 · 错 M 次 · 正确率 P%」' + (nDone ? '' : '（现在还没有作答记录，导出来都是「还没做过」）')) : '答题记录模块还没就绪，仍只导出题目' },
-          { value: 'wrong', label: '🔥 只导出错题', note: nWrong ? (nWrong + ' 题（做错过，含已订正的）· 自动带作答统计') : '现在还没有做错的题' }
+          { value: 'plain', label: '📄 导出全部题目', note: '全部 ' + qs.length + ' 题 · 题干 / 选项 / 答案 / 解析' },
+          { value: 'stat', label: '📊 导出全部题目 + 作答统计', note: canStat ? ('全部 ' + qs.length + ' 题 · 每题多一行「作答 N 次 · 错 M 次 · 正确率 P%」') : '答题记录模块还没就绪，仍只导出题目' },
+          { value: 'wrong', label: '🔥 只导出错题', note: nWrong ? ('做错过 ≥1 次的 ' + nWrong + ' 题（含已订正的，订正过也算错题）· 带作答统计') : '还没有做错过的题（做错过的题才会导出来）' }
         ]
       }).then(v => {
         if (!v) return;
@@ -8147,12 +8203,76 @@ function renderGrid() {
   /* 题多的时候（几百题）只想看错题或没做的，这里给个筛子 */
   const gex = $('gridExport');
   if (gex) gex.onclick = function () { exportBankQs(); };
+  const curF = (typeof QZ !== 'undefined' && QZ && QZ.filter) ? QZ.filter : 'all';
+  /* 答题卡上部两行筛选：七科 + 状态（全部 / 没做 / 单选 / 多选 / 错题 / 收藏 / 待复习）。
+     直接读写答题页的 QZ.subject / QZ.filter：答题页选了什么，答题卡就显示什么，反过来也一样。 */
+  function gridPass(q, f) {
+    const a = ANS[kOf(bank, q)];
+    if (f === 'all') return true;
+    if (f === 'undone') return !answered(kOf(bank, q));
+    if (f === 'wrong') return isWrongRec(a);
+    if (f === 'fav') return !!FAV[favKey(bank, q)];
+    if (f === 'due') return isDue(kOf(bank, q));
+    if (f === 'single') return ansOf(favKey(bank, q), q).length === 1;
+    if (f === 'multi') return ansOf(favKey(bank, q), q).length > 1;
+    return true;
+  }
+  function gridBasics(q) { try { return qzBasicOf(bank, q) || []; } catch (e) { return []; } }
+  function gridHasSubj(q) {
+    if (!QZ.subject) return true;
+    const bs = gridBasics(q);
+    if (QZ.subject === '__none') return !bs.length;
+    return bs.indexOf(QZ.subject) >= 0;
+  }
+  const subjBox = $('gridSubj');
+  if (subjBox) {
+    const subs = [['内科', '内科'], ['外科', '外科'], ['病理', '病理'], ['生理', '生理'], ['生化', '生化'], ['人文', '人文'], ['政治', '政治'], ['__none', '未选']];
+    const cntS = {};
+    let nAllS = 0;
+    bank.questions.forEach(q => {
+      if (!gridPass(q, curF)) return;
+      nAllS++;
+      const bs = gridBasics(q);
+      if (!bs.length) cntS['__none'] = (cntS['__none'] || 0) + 1;
+      else bs.forEach(b => { cntS[b] = (cntS[b] || 0) + 1; });
+    });
+    if (QZ.subject && QZ.subject !== '__none' && !cntS[QZ.subject]) QZ.subject = '';
+    subjBox.innerHTML = '<button class="subjchip' + (QZ.subject ? '' : ' on') + '" data-gs="">全科<i>' + nAllS + '</i></button>'
+      + subs.map(([v, t]) => {
+        const n2 = cntS[v] || 0;
+        return '<button class="subjchip' + (QZ.subject === v ? ' on' : '') + '" data-gs="' + v + '"' + ((!n2 && QZ.subject !== v) ? ' disabled' : '') + '>' + t + '<i>' + n2 + '</i></button>';
+      }).join('');
+  }
   const f = $('gridFilter');
   if (f) {
-    const defs = [['all', '全部 ' + bank.questions.length], ['wrong', '做错 ' + wrong], ['undone', '没做 ' + Math.max(0, bank.questions.length - done)]];
-    f.innerHTML = defs.map(([k, t]) => `<button class="chip${GRIDF === k ? ' on' : ''}" data-gf="${k}">${t}</button>`).join('');
-    f.querySelectorAll('.chip').forEach(c => c.onclick = () => { GRIDF = c.dataset.gf; GRID_LIM = 240; renderGrid(); });
+    const cntF = { all: 0, undone: 0, single: 0, multi: 0, wrong: 0, fav: 0, due: 0 };
+    bank.questions.forEach(q => {
+      if (!gridHasSubj(q)) return;
+      const k = kOf(bank, q), a = ANS[k];
+      cntF.all++;
+      if (!answered(k)) cntF.undone++;
+      if (isWrongRec(a)) cntF.wrong++;
+      if (FAV[favKey(bank, q)]) cntF.fav++;
+      if (isDue(k)) cntF.due++;
+      const an = ansOf(favKey(bank, q), q);
+      if (an.length === 1) cntF.single++; else if (an.length > 1) cntF.multi++;
+    });
+    const defs = [['all', '全部 ' + cntF.all], ['undone', '没做 ' + cntF.undone], ['single', '单选 ' + cntF.single], ['multi', '多选 ' + cntF.multi], ['wrong', '错题 ' + cntF.wrong], ['fav', '收藏 ' + cntF.fav], ['due', '待复习 ' + cntF.due]];
+    f.innerHTML = defs.map(([k, t]) => `<button class="chip${curF === k ? ' on' : ''}" data-gf="${k}">${t}</button>`).join('');
   }
+  if (subjBox) subjBox.querySelectorAll('.subjchip').forEach(c => c.onclick = () => {
+    if (c.disabled) return;
+    QZ.subject = c.dataset.gs || '';
+    GRID_LIM = 240;
+    try { if (typeof renderChips === 'function') renderChips(bank); } catch (e) {}
+    renderGrid();
+  });
+  if (f) f.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+    QZ.filter = c.dataset.gf || 'all';
+    GRID_LIM = 240;
+    try { if (typeof renderChips === 'function') renderChips(bank); } catch (e) {}
+    renderGrid();
+  });
   /* 原来这里对每道题都 bank.questions.indexOf(q)，5800 题就是三千多万次比较，
      每按一次「下一题」都要重跑一遍——大题库卡死的真正原因。改成一次建号表。 */
   const NOOF = new Map();
@@ -8167,9 +8287,7 @@ function renderGrid() {
   } catch (e) { reach = bank.questions; }
   const shown = [];
   reach.forEach(q => {
-    const a = ANS[kOf(bank, q)];
-    if (GRIDF === 'wrong' && !isWrongRec(a)) return;
-    if (GRIDF === 'undone' && (a && !a.redo)) return;
+    if (!gridPass(q, curF)) return;
     shown.push({ q: q, no: NOOF.get(q) });
   });
 
@@ -8178,7 +8296,7 @@ function renderGrid() {
   const LIM = Math.min(shown.length, GRID_LIM || 240);
   const dropTxt = reach.length === bank.questions.length ? ''
     : `　可刷 ${reach.length} 题（来源 / 科目筛掉了 ${bank.questions.length - reach.length} 题）`;
-  body.innerHTML = `<div class="sec-t">${esc(bank.title)}　共 ${bank.questions.length} 题${dropTxt}${dedTxt}　${bankScoreText(bank)}　已答 ${done}　做错 ${wrong}${GRIDF === 'all' ? '' : '　（当前只显示 ' + shown.length + ' 题）'}</div>`
+  body.innerHTML = `<div class="sec-t">${esc(bank.title)}　共 ${bank.questions.length} 题${dropTxt}${dedTxt}　${bankScoreText(bank)}　已答 ${done}　做错 ${wrong}${curF === 'all' ? '' : '　（当前只显示 ' + shown.length + ' 题）'}</div>`
     + (shown.length ? `<div class="grid">` + shown.slice(0, LIM).map(it => {
       const k = kOf(bank, it.q), a = ANS[k];
       const cls = 'gnum' + (isWrongRec(a) ? ' err' : (a ? ' done' : '')) + (String(it.q.id) === String(QZ.cur) ? ' cur' : '');
@@ -8191,7 +8309,7 @@ function renderGrid() {
 
   body.querySelectorAll('.gnum').forEach(b => b.onclick = () => {
     /* 答题卡筛的「没做 / 做错」也带进答题页：从没做的题进去，下一题就继续走没做的 */
-    QZ.filter = GRIDF === 'undone' ? 'undone' : (GRIDF === 'wrong' ? 'wrong' : 'all');
+    /* 答题卡里选的状态就是答题页的状态，不用再覆盖 */
     QZ.focusCur = true;
     QZ.cur = (isNaN(+b.dataset.j) ? b.dataset.j : +b.dataset.j);
     writeLS('qbank.last.' + bank.id, QZ.cur);
@@ -8202,13 +8320,22 @@ function renderGrid() {
 /* 关弹层：先播一小段退场（只动 opacity / transform），播完再把 .show 摘掉。
    系统开了「减少动态效果」就直接关，不留延迟。 */
 function hideMask(m) {
-  if (!m || !m.classList.contains('show')) return;
+  if (!m || !m.classList.contains('show') || m.classList.contains('closing')) return;
+  var isSet = m.id === 'setMask';
+  var finish = function () {
+    m.classList.remove('show', 'closing');
+    if (isSet) {
+      document.body.classList.remove('set-open');
+      try { ['bnav','nav'].forEach(function(id){ var el = document.getElementById(id); if (el) el.style.removeProperty('right'); }); } catch (eD) {}
+    }
+  };
   var rm = false;
   try { rm = !!(typeof SET !== 'undefined' && SET && SET.reduceMotion); } catch (e) {}
   if (!rm) { try { rm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {} }
-  if (rm || m.classList.contains('closing')) { m.classList.remove('show', 'closing'); return; }
+  if (rm) { finish(); return; }
   m.classList.add('closing');
-  setTimeout(function () { m.classList.remove('show'); m.classList.remove('closing'); }, 190);
+  var tok = (m._closeTok = (m._closeTok || 0) + 1);
+  setTimeout(function () { if (m._closeTok === tok) finish(); }, 190);
 }
 function hideMasks() { document.querySelectorAll('.mask').forEach(hideMask); }
 function closeAll() { hideMasks(); }
@@ -8230,11 +8357,11 @@ function renderImport() {
     <div class="card">
       ${editing ? `<div class="note">正在编辑已有题库，保存后会覆盖它（作答记录、收藏、自定义解析保留）。</div>` : ''}
       <div class="field">
-        <label>题库名称（文本格式里写 # 名称 也可以自动识别）</label>
+        <label>题库名称</label>
         <input type="text" id="bankTitle" placeholder="例如：生化 第一章 蛋白质结构与功能">
       </div>
       <div class="field">
-        <label>题目内容（纯文本或 JSON）</label>
+        <label>题目内容</label>
         <textarea id="ta" placeholder="把题目粘到这里…"></textarea>
       </div>
       <div class="field">
@@ -8249,6 +8376,7 @@ function renderImport() {
         <button class="btn" id="doPreview">解析预览</button>
         <button class="btn primary" id="doSave">保存题库</button>
         <button class="btn ghost" id="doFormat">填入示例格式</button>
+        <button class="btn" id="copyPrompt" title="复制一段给 AI 用的提示词：让它按本站格式整理题目">📋 复制提示词（给 AI 用）</button>
       </div>
       <div id="preview"></div>
     </div>
@@ -8272,14 +8400,6 @@ C. …
 D. …
 答案：ABD
 解析：多选题答案连写即可。</pre>
-      <div class="hint" style="margin-top:10px">
-        · 题号 <b>1.</b> / <b>1、</b> 可写可省；选项行必须用 <b>A.</b> / <b>A、</b> / <b>A)</b> 开头。<br>
-        · <b># 名称</b> 设为题库名；<b>## 说明</b> 会成为后面题目的「共用题干」（病例题、B 型题很好用）。<br>
-        · <b>答案：</b> 单选写 <b>D</b>，多选写 <b>ABD</b>；<b>解析：</b> 后面可以写多行。<br>
-        · 也支持 JSON：<b>[{"stem":"…","options":["…"],"answer":["D"],"explain":"…"}]</b><br>
-        · <b>CSV</b>：上面「从文件读取」可以直接选 <b>.csv</b>。表头认 <b>题干 / 选项A…选项H / 答案 / 解析 / 共用题干</b>（也认 题目、正确答案、explanation 这些写法）；<b>答案</b>列写 <b>A</b> 或 <b>ABD</b>；Excel 存的 GBK 文件会自动转码，不用另存 UTF-8。<br>
-        · 题库卡片右上角 <b>⋯ → 导出这个题库（CSV）</b> 可以把题库导成表格，改完再导回来。
-      </div>
     </details>`;
 
   $('ta').value = remembered;
@@ -8287,6 +8407,52 @@ D. …
   /* 批量导入整个文件夹（bf-folder.js） */
   if (typeof BFF !== 'undefined' && BFF && BFF.attach) { try { BFF.attach(); } catch (e) {} }
   on('pickFile', () => $('fileInput').click());
+
+  on('copyPrompt', () => {
+    const prompt = [
+      '你是我的题库整理助手。请把我给你的原始题目整理成下面这种 JSON 格式。只输出 JSON（可以放在一个 ```json 代码块里），不要解释、不要遗漏。',
+      '',
+      '{',
+      '  "id": "zonghe-22",',
+      '  "title": "西医综合 · 题目整理（22题）",',
+      '  "subtitle": "资料说明，可省略",',
+      '  "questions": [',
+      '    {',
+      '      "id": "q001",',
+      '      "stem": "题干原文",',
+      '      "options": ["选项一原文", "选项二原文", "选项三原文", "选项四原文"],',
+      '      "answer": ["B"],',
+      '      "explain": "解析原文（保留 Markdown 原样）",',
+      '      "group": "共用题干编号，可省略",',
+      '      "groupTitle": "共用题干说明，可省略"',
+      '    }',
+      '  ]',
+      '}',
+      '',
+      '格式要求：',
+      '- 顶层必须是对象，必须有 questions 数组；title 是题库名，subtitle 可省略，id 是本题库的标识（可用英文、数字、连字符）。',
+      '- 每道题是一个对象：id、stem（题干原文）、options（选项数组）、answer（答案字母数组）、explain（解析原文）、group / groupTitle（可选）。',
+      '- options 里只写选项内容，不要带 A. / B. / C. / D. 前缀；顺序就是 A、B、C、D 的顺序。',
+      '- answer 写答案字母的数组：单选写 ["B"]；多选把所有正确字母都写进去，例如 ["A", "B", "D"]。',
+      '- stem、options、answer、explain 必须照原文抄录，不得改写、删减、总结或编造；原解析里的加粗、编号、列表、表格等 Markdown 原样保留在 explain 里。',
+      '- 有共用题干的题：同一组给相同的 group 值，groupTitle 填共用题干原文；没有就省略这两个字段。',
+      '- 字符串里需要换行时写 \\n；不要在 JSON 里写注释，也不要用 Markdown 表格代替。',
+      '- 我给多少道题就输出多少道题，不要漏题；如果某题答案不确定，保留原答案并在 explain 末尾写「【待确认】」。'
+    ].join('\n');
+    const done = () => toast('提示词已复制，粘贴给 AI 即可', 2200, 'ok');
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = prompt; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('复制失败，请手动复制', 3000, 'bad'); }
+      ta.remove();
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(prompt).then(done, fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+  });
   on('fileInput', e => {
     const f = e.target.files[0]; if (!f) return;
     /* .csv 走 CSVQ 先转成站点纯文本题格式，再交给「解析预览 / 保存题库」的老流程 */
@@ -8654,6 +8820,7 @@ function srsPulledToday(k) {
   return !!(a && a.pulled && a.pulled === srsDayKey(Date.now()));
 }
 function isDueToday(k) {
+  if (typeof srsMuted === 'function' && srsMuted()) return false;   /* m24643：延后 / 停止每日复习 */
   const a = ANS[k];
   if (!a) return false;
   if (srsPulledToday(k)) return true;                                // 功能二：手动拉到今天的卡
@@ -8729,6 +8896,7 @@ function undoPull() {
   return n;
 }
 function startReview(limit) {
+  if (typeof srsMuted === 'function' && srsMuted()) { toast(srsMutedText() || '每日复习已暂停'); return; }
   const cap = +srsCfg().daily || 0;                  // 0 = 不限
   const max = Math.min(limit && limit > 0 ? limit : 9999, cap || 9999);
   /* web196：日期必须按本机时区的「今天」算。以前用 toISOString（UTC），凌晨 0–8 点时 UTC 还停在前一天，
@@ -8865,13 +9033,11 @@ function renderCal() {
   }
 
   $('view').innerHTML = `
-    ${dueDiagHtml(dueN)}
     <div class="card" id="calFc">
       <div class="tools" style="margin-top:0">
         <span class="mini-tag">未来 14 天到期</span>
         <span class="mini-tag${fcTotal ? ' ok' : ''}">共 ${fcTotal} 张</span>
         <span class="spacer-grow"></span>
-        <span class="tl">点柱子看那天</span>
       </div>
       <div class="chart">
         ${fcList.map(function (d, i) {
@@ -8892,9 +9058,6 @@ function renderCal() {
       </div>
       <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
       <div class="cal-grid">${cells.join('')}</div>
-      <div class="cal-foot">
-        <span class="small muted">深色＝做题多（0 / 2 / 5 / 10 题以上四档）；右上角小数字＝那天到期的复习卡</span>
-      </div>
       <div class="cal-tools">
         <div class="small muted">逾期 <b>${overdue}</b> 张${overdue ? (srsPileOn() ? '（已堆到今天）' : '（没堆到当天，可在设置里打开「逾期卡片堆到当天」）') : ''}
           ${pullN ? '　·　已提前拉到今天 <b>' + pullN + '</b> 张' : ''}</div>
@@ -9006,13 +9169,15 @@ function renderStats() {
   const dueN = dueKeys(0).length;
 
   const rows = banks.map(b => {
-    let done = 0, ok = 0, wr = 0;
+    let done = 0, ok = 0, wr = 0, tries = 0, wrong = 0;
     b.questions.forEach(q => {
       const a = ANS[kOf(b, q)];
-      if (a && !a.redo) { done++; if (a.ok) ok++; }
+      if (a && !a.redo) { done++; if (a.ok) ok++; tries += (+a.tries || 0); wrong += (+a.wrong || 0); }
       if (isWrongRec(a)) wr++;
     });
-    return { b: b, done: done, wr: wr, n: b.questions.length, acc: done ? Math.round(ok / done * 100) : 0 };
+    /* m32044：正确率 =（累计作答 − 累计答错）÷ 累计作答，跟错题本「总正确率」同一口径 */
+    return { b: b, done: done, ok: ok, wr: wr, tries: tries, wrong: wrong, n: b.questions.length,
+      acc: tries ? Math.round((tries - wrong) / tries * 100) : 0 };
   });
 
   const tops = [];
@@ -9023,11 +9188,8 @@ function renderStats() {
   tops.sort((x, y) => (y.a.wrong || 0) - (x.a.wrong || 0) || (y.a.tries || 0) - (x.a.tries || 0));
 
   const none = !recN && !sumN;
-  /* web258：统计页顶部给「掌握度复盘」一个入口（按科目 / 考点看哪儿最薄） */
   $('view').innerHTML = `
-    <div class="actions" style="margin:0 0 12px;justify-content:flex-start">
-      <button class="btn primary" id="mvEntry">📊 掌握度复盘</button>
-    </div>
+    ${typeof tagStatsHtml === 'function' ? `<h2 class="sec" id="secTags">按考点（知识点标签）</h2>${tagStatsHtml()}` : ''}
     <div class="stg">
       <div class="stg-c" title="有过作答记录的题数（不含「退回未答」的）"><b>${accDone}</b><span>做过 ${accDone} 题</span></div>
       <div class="stg-c"><b>${triesN}</b><span>累计作答</span></div>
@@ -9058,28 +9220,30 @@ function renderStats() {
     </div>
 
     <details class="fold secfold" id="secBanks">
-      <summary>各题库正确率${rows.length ? `（${rows.length} 个题库）` : ''}</summary>
+      <summary>各题库正确率${rows.length ? `（${rows.length} 个题库）` : ''}<span class="small muted">　按累计作答算</span></summary>
       <div class="fold-body">
-        ${rows.length ? rows.map(r => `<button class="srow srow-go" data-openbank="${esc(r.b.id)}" title="去刷这个题库">
+        ${rows.length ? rows.map(r => `<button class="srow srow-go" data-openbank="${esc(r.b.id)}" title="正确率＝(作答 ${r.tries} − 答错 ${r.wrong}) ÷ 作答 ${r.tries}；错题 ${r.wr} 道 · 已答 ${r.done}/${r.n} 题 —— 点这里去刷这个题库">
         <span class="sname">${esc(r.b.title)}</span>
         <span class="sbar"><i style="width:${r.acc}%"></i></span>
-        <span class="sval">${r.acc}%　已答 ${r.done}/${r.n}　错题 ${r.wr}</span>
+        <span class="sval">${r.acc}%　错 ${r.wrong}/${r.tries} 次　错题 ${r.wr}　已答 ${r.done}/${r.n}</span>
         <span class="chev">›</span>
       </button>`).join('') : '<div class="empty">还没有题库</div>'}
       </div>
     </details>
 
-    <h2 class="sec">错得最多的题</h2>
-    <div class="card">
+    <details class="fold secfold" id="secTops">
+      <summary>错得最多的题</summary>
+      <div class="fold-body">
       ${tops.length ? tops.slice(0, 12).map((t, i) => `<div class="srow srow-go" data-openbank="${esc(t.b.id)}" data-goto="${esc(String(t.q.id))}" title="去做这道题">
         <span class="wno">${i + 1}</span>
         <span class="sname" style="flex:1 1 auto" title="${esc(t.q.stem)}">${esc(t.q.stem.slice(0, 40))}${t.q.stem.length > 40 ? '…' : ''}</span>
         <span class="sval">错 ${t.a.wrong || 0} / 做 ${t.a.tries || 0}</span>
         <span class="chev">›</span>
       </div>`).join('') : '<div class="empty">还没有错题，继续保持。</div>'}
-    </div>
+      </div>
+    </details>
 
-    ${typeof tagStatsHtml === 'function' ? `<h2 class="sec" id="secTags">按考点（知识点标签）</h2>${tagStatsHtml()}` : ''}`;
+  `;
 
   /* 统计页的点击：数字块滚到对应区块、题库行直接进题库、柱子看当天详情 */
   document.querySelectorAll('#view [data-jump]').forEach(el => el.onclick = () => {
@@ -9106,7 +9270,6 @@ function renderStats() {
   if (typeof bindTagStats === 'function') { try { bindTagStats($('view')); } catch (e) {} }
   /* 「学情诊断」区块：切时间窗、生成、停止、历史报告 */
   if (typeof bindReport === 'function') { try { bindReport($('view')); } catch (e) {} }
-  if ($('mvEntry')) $('mvEntry').onclick = function () { go('#/mastery'); };
 }
 
 /* ============================================================
@@ -9196,12 +9359,6 @@ function showHelp() {
         · 顶栏「文件」＝把自建题库存成本机文件，或从文件读回来。
       </div>
 
-      <div class="help-card">
-        <div class="sec-t">第一次用 / 忘了怎么配</div>
-        <div class="small muted help-tips">导入题库、制作题库、配知识库、填 API Key、云同步 —— 都有一步一步的引导，点哪段看哪段。</div>
-        <div class="actions" style="margin-top:8px"><button class="btn primary" id="helpGuide">🎓 打开新手引导</button></div>
-      </div>
-
       <div class="actions"><button class="btn primary" id="helpClose">知道了</button></div>
     </div>`;
     document.body.appendChild(m);
@@ -9219,7 +9376,7 @@ on('prev', () => step(-1));
 on('next', () => step(1));
 on('btnGrid', () => { renderGrid(); $('gridMask').classList.add('show'); });
 on('jumpInfo', () => { renderGrid(); $('gridMask').classList.add('show'); });
-on('gridClose', closeAll);
+on('gridClose', () => { closeAll(); try { if (route().name === 'quiz') render(); } catch (e) {} });
 on('btnHome', () => go('#/'));
 /* 固定返回键：优先浏览器历史（hash 返回），直接打开的子页就回首页 */
 on('backFix', () => {
@@ -9297,73 +9454,32 @@ function paintStyleEls() {
   const st = UI_STYLES.indexOf(SET.style) >= 0 ? SET.style : 'default';
   const sel = $('setStyle');
   if (sel && sel.value !== st) sel.value = st;
-  const box = $('styleHint');
-  if (box) box.textContent = UI_STYLE_DESC[st] || UI_STYLE_DESC.default;
   if ($('setStyleAuto')) $('setStyleAuto').checked = SET.styleAuto !== false;
   paintStyleGrid();
 }
-/* 风格分类筛选（50 套太多，按大类点着看） */
-let STYLE_TAB = 'all';
-function styleTabsBuild() {
-  const host = $('styleTabs');
-  if (!host || host.__built) return;
-  host.innerHTML = UI_STYLE_CATS.map(c => '<button type="button" class="sty-tab" data-cat="' + c.id + '">' + c.name + '</button>').join('');
-  host.__built = true;
-  host.addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('[data-cat]');
-    if (!b) return;
-    STYLE_TAB = b.getAttribute('data-cat') || 'all';
-    paintStyleGrid();
-    const grid = $('styleGrid');
-    if (!grid) return;
-    if (STYLE_TAB === 'all') {
-      Array.prototype.forEach.call(grid.querySelectorAll('.sty-grp'), g => g.classList.remove('closed'));
-    } else {
-      const g = grid.querySelector('.sty-grp[data-grp="' + STYLE_TAB + '"]');
-      if (g) { g.classList.remove('closed'); try { g.scrollIntoView({ block: 'nearest' }); } catch (eS) {} }
-    }
-    styleSaveOpen();
-  });
-}
-/* 风格缩略图卡：点一下就切（等价于下拉框 change），选中的加 .on */
+/* 风格缩略图卡：一排直接点，点哪张就换哪套（等价于下拉框 change），选中的加 .on */
 function paintStyleGrid() {
   const host = $('styleGrid');
   if (!host) return;
   const cur = UI_STYLES.indexOf(SET.style) >= 0 ? SET.style : 'default';
-  styleTabsBuild();
-  /* 隐藏的下拉框只当「换风格」的通道：选项按表补齐，index.html 里不用手写 50 个 option */
-  (function () { const sc = document.getElementById('styleCount'); if (sc) sc.textContent = UI_STYLES.length; })();
+  /* 隐藏的下拉框只当「换风格」的通道：选项按表补齐，index.html 里不用手写 option */
   const selBox = $('setStyle');
   if (selBox && selBox.options.length !== UI_STYLES.length) {
     selBox.innerHTML = UI_STYLES.map(id => '<option value="' + id + '">' + (UI_STYLE_NAME[id] || id) + '</option>').join('');
   }
   if (!host.__built) {
-    /* web1011：42 张主题卡按分类折叠（每组一个可点标题），不再靠标签过滤 */
-    host.innerHTML = UI_STYLE_CATS.filter(c => c.id !== 'all').map(c => {
-      const ids = UI_STYLES.filter(id => (UI_STYLE_CAT[id] || 'base') === c.id);
-      if (!ids.length) return '';
-      const cards = ids.map(id => {
-        const sw = UI_STYLE_SWATCH[id] || UI_STYLE_SWATCH.default;
-        return '<button type="button" class="sty-card" data-style-v="' + id + '" data-cat="' + (UI_STYLE_CAT[id] || 'base') + '" title="' + (UI_STYLE_DESC[id] || '') + '">' +
-          '<span class="sty-mini" style="border-radius:' + sw.r + ';border:' + sw.bd + ';box-shadow:' + sw.sh + ';background:' + sw.bg + '">' +
-          '<i class="sty-bar" style="background:' + sw.ac + ';border-radius:' + sw.r + '"></i>' +
-          '<i class="sty-line" style="background:' + sw.ac + '"></i>' +
-          '<i class="sty-line s" style="background:' + sw.ac + '"></i>' +
-          '<i class="sty-btn" style="background:' + sw.cd + ';border:1px solid ' + sw.ac + '"></i>' +
-          '</span><b>' + (UI_STYLE_NAME[id] || id) + '</b></button>';
-      }).join('');
-      return '<div class="sty-grp" data-grp="' + c.id + '">'
-        + '<button type="button" class="sty-gh" data-gt="' + c.id + '"><i class="sty-gv">▾</i>' + c.name + '<em>' + ids.length + '</em></button>'
-        + '<div class="sty-gbody">' + cards + '</div></div>';
+    host.innerHTML = UI_STYLES.map(id => {
+      const sw = UI_STYLE_SWATCH[id] || UI_STYLE_SWATCH.default;
+      return '<button type="button" class="sty-card" data-style-v="' + id + '">' +
+        '<span class="sty-mini" style="border-radius:' + sw.r + ';border:' + sw.bd + ';box-shadow:' + sw.sh + ';background:' + sw.bg + '">' +
+        '<i class="sty-bar" style="background:' + sw.ac + ';border-radius:' + sw.r + '"></i>' +
+        '<i class="sty-line" style="background:' + sw.ac + '"></i>' +
+        '<i class="sty-line s" style="background:' + sw.ac + '"></i>' +
+        '<i class="sty-btn" style="background:' + sw.cd + ';border:1px solid ' + sw.ac + '"></i>' +
+        '</span><b>' + (UI_STYLE_NAME[id] || id) + '</b></button>';
     }).join('');
     host.__built = true;
     host.addEventListener('click', e => {
-      const gh = e.target.closest && e.target.closest('[data-gt]');
-      if (gh) {
-        const grp = gh.closest('.sty-grp');
-        if (grp) { grp.classList.toggle('closed'); styleSaveOpen(); }
-        return;
-      }
       const card = e.target.closest && e.target.closest('[data-style-v]');
       if (!card) return;
       const sel = $('setStyle');
@@ -9371,51 +9487,19 @@ function paintStyleGrid() {
       sel.value = card.getAttribute('data-style-v');
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    /* 默认只展开当前风格所在那组，其余收起；用户手动开合过就沿用上次 */
-    const curCat = UI_STYLE_CAT[cur] || 'base';
-    Array.prototype.forEach.call(host.querySelectorAll('.sty-grp'), g => {
-      g.classList.toggle('closed', g.getAttribute('data-grp') !== curCat);
-    });
-    try {
-      const sv = JSON.parse(localStorage.getItem('qbank.styles.open.v1') || 'null');
-      if (sv && typeof sv === 'object') {
-        Array.prototype.forEach.call(host.querySelectorAll('.sty-grp'), g => {
-          const k = g.getAttribute('data-grp');
-          if (Object.prototype.hasOwnProperty.call(sv, k)) g.classList.toggle('closed', !sv[k]);
-        });
-      }
-    } catch (eS0) {}
   }
   Array.prototype.forEach.call(host.querySelectorAll('[data-style-v]'), el => {
     el.classList.toggle('on', el.getAttribute('data-style-v') === cur);
   });
-  const tabs = $('styleTabs');
-  if (tabs) {
-    Array.prototype.forEach.call(tabs.querySelectorAll('[data-cat]'), b => {
-      b.classList.toggle('on', b.getAttribute('data-cat') === STYLE_TAB);
-    });
-  }
-}
-function styleSaveOpen() {
-  try {
-    const open = {};
-    Array.prototype.forEach.call(document.querySelectorAll('#styleGrid .sty-grp'), g => { open[g.getAttribute('data-grp')] = !g.classList.contains('closed'); });
-    localStorage.setItem('qbank.styles.open.v1', JSON.stringify(open));
-  } catch (e) {}
 }
 function openSettings() {
-  $('setExpOnOk').checked = SET.expOnOk;
-  $('setAutoNext').checked = SET.autoNext;
-  $('setShuffle').checked = SET.shuffle;
-  if ($('setDedupe')) $('setDedupe').checked = !!SET.dedupe;
-  $('setFxConfetti').checked = SET.fxConfetti !== false;
   $('setFxNormalBank').checked = !!SET.fxNormalBank;
   if ($('setFocus')) $('setFocus').checked = !!SET.focus;
   if ($('setSpeedSec')) $('setSpeedSec').value = SET.speedSec || 0;
   if ($('setReduceMotion')) $('setReduceMotion').checked = !!SET.reduceMotion;
+  if ($('setNavFixed')) $('setNavFixed').checked = !!SET.navFixed;
   if ($('fxSpd')) $('fxSpd').value = String(SET.fxSpd || 1);
   if ($('setMinimal')) $('setMinimal').checked = !!SET.minimal;
-  if ($('setSmooth')) $('setSmooth').checked = !!SET.smooth;
   if ($('setFs')) $('setFs').value = SET.fs || 'm';
   if ($('setBig')) $('setBig').value = String(+SET.big === 2 ? 2 : (+SET.big === 1 ? 1 : 0));
   if ($('setTextColor')) $('setTextColor').value = SET.textColor || 'auto';
@@ -9428,7 +9512,14 @@ function openSettings() {
   if ($('setUiAlpha')) { $('setUiAlpha').value = uiA; if ($('setUiAlphaVal')) $('setUiAlphaVal').textContent = uiA + '%'; }
   if (!SRS_PRESETS[SRS.mode]) SRS.mode = 'sm2';
   srsPaintEls();
-  $('setMask').classList.add('show');
+  {
+    const _sm = $('setMask');
+    _sm._closeTok = (_sm._closeTok || 0) + 1;
+    _sm.classList.remove('closing');
+    _sm.classList.add('show');
+  }
+  document.body.classList.add('set-open');
+  if (window.innerWidth >= 940) { try { ['bnav','nav'].forEach(function(id){ var el = document.getElementById(id); if (el) el.style.setProperty('right', '420px', 'important'); }); } catch (eD) {} }
 }
 on('btnSide', () => {
   if (window.SIDE) SIDE.toggle();
@@ -9528,7 +9619,7 @@ on('setStyle', e => {
   /* 换风格时按 UI_STYLE_TC 自动配一套主题色（设置里可以关掉） */
   let extra = '';
   const tc = UI_STYLE_TC[v];
-  if (SET.styleAuto !== false && tc && THEME_COLORS.indexOf(tc) >= 0 && SET.color !== tc) {
+  if (tc && THEME_COLORS.indexOf(tc) >= 0 && SET.color !== tc) {   /* 固定：换风格总是自动配主推主题色 */
     setLook('color', tc);
     if ($('setColor')) $('setColor').value = tc;
     if (typeof paintThemeBtn === 'function') paintThemeBtn();
@@ -9585,7 +9676,6 @@ on('setUiAlpha', e => {
   applyLook();
   if ($('setUiAlphaVal')) $('setUiAlphaVal').textContent = e.target.value + '%';
 }, 'input');
-  on('setSmooth', e => { SET.smooth = e.target.checked; writeLS(LS.set, SET); applyLook(); }, 'change');
   on('setMinimal', e => { SET.minimal = e.target.checked; writeLS(LS.set, SET); applyLook(); }, 'change');
 on('setBgClear', bgClearImage);
 on('setBgFile', e => { const f = e.target.files && e.target.files[0]; if (f) bgSetFromFile(f); }, 'change');
@@ -9612,10 +9702,9 @@ on('setFxNormalBank', e => {
 }, 'change');
 /* §3.6-P0① 专注模式（设置里的开关，等价于答题页右上角那个「⛶ 专注」） */
 on('setFocus', e => uiSetFocus(e.target.checked), 'change');
-/* 减少动态效果：勾上/取消立即生效（关掉时把正在放的彩带也收掉） */
-on('setReduceMotion', e => {
-  setLook('reduceMotion', e.target.checked);
-  if (SET.reduceMotion && window.FX && FX.stop) FX.stop();
+on('setNavFixed', e => {
+  SET.navFixed = !!e.target.checked; writeLS(LS.set, SET);
+  if (SET.navFixed) document.body.classList.remove('nav-sink');
 }, 'change');
 on('resetAll', () => {
   if (!confirm('清空全部题库的作答记录？错题、收藏、自定义解析、临时套卷会被保留。不可恢复。')) return;
@@ -9690,6 +9779,17 @@ if (window.matchMedia) {
 }
 paintThemeBtn();
 document.querySelectorAll('.mask').forEach(m => m.onclick = e => { if (e.target === m) closeAll(); });
+/* 设置抽屉：点页面其它地方就收起（点设置按钮本身不在这里处理，交给它自己的开 / 关） */
+document.addEventListener('pointerdown', ev => {
+  try {
+    const sm = document.getElementById('setMask');
+    if (!sm || !sm.classList.contains('show') || sm.classList.contains('closing')) return;
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#setMask') || t.closest('#btnSetAll') || t.closest('#btnQuizSet')) return;
+    hideMask(sm);          /* 关闭走 hideMask：等淡出动画播完才把页面让位收回去，不会先抽回再留白 */
+  } catch (e) {}
+}, true);
 
 /* §3.6-P2⑧ 手势增强：答题页左右滑动翻题（左滑 = 下一题、右滑 = 上一题）
    三条纪律：① 只在触屏上认（pointerType 是 mouse 的直接不管）；
@@ -9904,3 +10004,164 @@ setTimeout(function () {
     try { toast('侧边栏已按考点重新分组：大科目 › 小考点（方案可在右上角切换）', 4200, 'ok'); } catch (e1) {}
   } catch (e) {}
 }, 2600);
+
+
+/* ===== m22184：划重点 =====
+   点「✎ 划重点」进入划重点模式：鼠标滑到题目文字上即时预览高亮（CSS Highlights API）；
+   在文字上右键 = 固定划重点 / 再右键取消。固定的高亮按题目存本机（qbank.hlmarks.v1），
+   重新渲染后由 window.__hlApply 重新贴回。 */
+(function () {
+  var HL_KEY = 'qbank.hlmarks.v1';
+  var HL_ON = false;
+  function hlAll() { try { return JSON.parse(localStorage.getItem(HL_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function hlWrite(all) { try { localStorage.setItem(HL_KEY, JSON.stringify(all)); } catch (e) {} }
+  function hlKey(bank, q) { return String(bank.id) + '#' + String(q.id); }
+  function hlBody() { return document.getElementById('qBody'); }
+  function hlIsWord(ch) { return /[A-Za-z0-9\u4e00-\u9fff]/.test(ch); }
+  function hlCaret(x, y) {
+    var r = null;
+    try {
+      if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+      else if (document.caretPositionFromPoint) {
+        var p = document.caretPositionFromPoint(x, y);
+        if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); }
+      }
+    } catch (e) { r = null; }
+    if (!r) return null;
+    var n = r.startContainer;
+    var off = r.startOffset;
+    if (n.nodeType !== 3) {
+      if (n.childNodes && n.childNodes[off]) { n = n.childNodes[off]; off = 0; if (n.nodeType !== 3) return null; }
+      else return null;
+    }
+    return { node: n, offset: off };
+  }
+  function hlWordAt(node, off) {
+    var str = node.nodeValue || '';
+    if (!str) return null;
+    var i = Math.max(0, Math.min(str.length - 1, off));
+    if (i < 0 || i >= str.length) return null;
+    if (!hlIsWord(str.charAt(i))) {
+      if (i > 0 && hlIsWord(str.charAt(i - 1))) i = i - 1; else return null;
+    }
+    var a = i, b = i;
+    while (a > 0 && hlIsWord(str.charAt(a - 1))) a--;
+    while (b < str.length - 1 && hlIsWord(str.charAt(b + 1))) b++;
+    return { text: str.slice(a, b + 1), start: a, end: b + 1 };
+  }
+  function hlInText(node) {
+    if (!node || !node.parentNode || node.nodeType !== 3) return false;
+    var p = node.parentNode;
+    if (!p.closest) return false;
+    if (p.closest('mark.hl-mark, script, style, .k')) return false;
+    return !!p.closest('.stem, .gstem, .opts');
+  }
+  function hlHoverClear() {
+    if (window.CSS && CSS.highlights) { try { CSS.highlights.delete('hl-hover'); } catch (e) {} }
+  }
+  function hlHover(x, y) {
+    if (!(window.CSS && CSS.highlights && typeof Highlight === 'function')) return;
+    var c = hlCaret(x, y);
+    if (!c) { hlHoverClear(); return; }
+    var root = hlBody();
+    if (!root || !root.contains(c.node) || !hlInText(c.node)) { hlHoverClear(); return; }
+    var w = hlWordAt(c.node, c.offset);
+    if (!w) { hlHoverClear(); return; }
+    try {
+      var rng = document.createRange();
+      rng.setStart(c.node, w.start);
+      rng.setEnd(c.node, w.end);
+      CSS.highlights.set('hl-hover', new Highlight(rng));
+    } catch (e) { hlHoverClear(); }
+  }
+  function hlUnwrap(root) {
+    if (!root) return;
+    root.querySelectorAll('mark.hl-mark').forEach(function (m) {
+      var p = m.parentNode; if (!p) return;
+      p.replaceChild(document.createTextNode(m.textContent || ''), m);
+    });
+    try { root.normalize(); } catch (e) {}
+  }
+  function hlWrap(root, phrase) {
+    if (!phrase) return false;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    var n;
+    while ((n = w.nextNode())) {
+      if (!hlInText(n)) continue;
+      var i = (n.nodeValue || '').indexOf(phrase);
+      if (i < 0) continue;
+      var r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + phrase.length);
+      try {
+        var mk = document.createElement('mark');
+        mk.className = 'hl-mark';
+        r.surroundContents(mk);
+        return true;
+      } catch (e) { return false; }
+    }
+    return false;
+  }
+  function hlRepaint(root) {
+    if (!root) return;
+    var fk = root.getAttribute('data-hlfk') || '';
+    hlUnwrap(root);
+    var list = hlAll()[fk] || [];
+    list.forEach(function (ph) { hlWrap(root, ph); });
+  }
+  function hlBtnPaint() {
+    var b = document.getElementById('btnHL');
+    if (b) { b.classList.toggle('on', !!HL_ON); b.setAttribute('aria-pressed', HL_ON ? 'true' : 'false'); }
+  }
+  document.addEventListener('contextmenu', function (ev) {
+    if (!HL_ON) return;
+    var root = hlBody();
+    if (!root || !root.contains(ev.target)) return;
+    var c = hlCaret(ev.clientX, ev.clientY);
+    if (!c || !hlInText(c.node)) return;
+    var w = hlWordAt(c.node, c.offset);
+    if (!w) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var fk = root.getAttribute('data-hlfk') || '';
+    if (!fk) return;
+    var all = hlAll();
+    var list = all[fk] || [];
+    var idx = list.indexOf(w.text);
+    if (idx >= 0) { list.splice(idx, 1); if (typeof toast === 'function') toast('已取消划重点', 1000); }
+    else { list.push(w.text); if (typeof toast === 'function') toast('已划重点', 900, 'ok'); }
+    if (list.length) all[fk] = list; else delete all[fk];
+    hlWrite(all);
+    hlRepaint(root);
+  }, true);
+  document.addEventListener('click', function (ev) {
+    if (!HL_ON) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#qBody .opts .opt')) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  document.addEventListener('pointermove', function (ev) {
+    if (!HL_ON || ev.pointerType === 'touch') return;
+    var root = hlBody();
+    if (!root || !root.contains(ev.target)) { hlHoverClear(); return; }
+    hlHover(ev.clientX, ev.clientY);
+  }, true);
+  window.addEventListener('scroll', hlHoverClear, true);
+  window.__hlToggle = function () {
+    HL_ON = !HL_ON;
+    hlBtnPaint();
+    if (!HL_ON) hlHoverClear();
+    if (typeof toast === 'function') {
+      toast(HL_ON ? '划重点：鼠标滑过文字预览高亮；在文字上点右键固定 / 取消' : '已退出划重点', 2200);
+    }
+  };
+  window.__hlApply = function (bank, q) {
+    var root = hlBody();
+    if (!root) return;
+    root.setAttribute('data-hlfk', hlKey(bank, q));
+    HL_ON = false;
+    hlBtnPaint();
+    hlHoverClear();
+    hlRepaint(root);
+  };
+})();

@@ -7281,3 +7281,11 @@ html[data-style="vaporwave"] .bar:nth-child(n) i{background:linear-gradient(90de
 @media (max-width:560px){
   #homeNavFab{display:none!important}
 }
+
+/* ===== m24643：全息主题——圆弧改方框（圆角归零，大圆角把内容裁掉的地方不再裁） ===== */
+html[data-style="hologram"][data-style="hologram"]{--radius:0!important;--r-card:0!important;--r-s:0!important;--r-m:0!important;--r-l:0!important;--r-pill:0!important}
+/* 全站所有主题：圆弧 → 方框（m24643） */
+html[data-style] *:not(#m24643){border-radius:0!important}
+html[data-style] *:not(#m24643)::before,html[data-style] *:not(#m24643)::after{border-radius:0!important}
+html[data-style] .hero:not(#m24643)::after{border-radius:0!important}
+html[data-style] #btnGoKb#btnGoKb,html[data-style] #btnGoSync#btnGoSync,html[data-style] #btnTheme#btnTheme,html[data-style] #bnav #btnSetAll#btnSetAll{border-radius:0!important}

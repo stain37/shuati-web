@@ -508,6 +508,7 @@
   }
   function save() {
     var r;
+    TAGS_STATS_CACHE = null;      /* m22184：标签一变就清统计缓存，免得「全部」还拿旧的空缓存 */
     if (typeof mergeWrite === 'function') r = mergeWrite(T_KEY, TAGD, 'tag');
     else r = writeLS(T_KEY, TAGD);
     /* 标签一变，「按小标签分」方案的文件夹内容就过期了（app.js 监听它清虚拟题集缓存） */
@@ -806,7 +807,6 @@
   function rowHtml(k, q) {
     if (HIDE_TAGS) {
       return '<div class="tagrow tagrow-hidden" data-tagk="' + esc(k) + '">'
-        + '<span class="taghide-note"><span class="taghide-ic">🙈</span>标签已隐藏 · 先做题</span>'
         + '<button type="button" class="taghide-btn show" data-taghide="1" title="显示基本标签和考点标签">显示标签</button>'
         + '</div>';
     }
@@ -828,32 +828,67 @@
       + '<button type="button" class="taghide-btn hide" data-taghide="1" title="隐藏标签，防止提前看到考什么"><span class="taghide-ic">👁</span>隐藏</button>'
       + '</div>';
   }
-  /* 贴标签时的建议：按「科目 › 一级章」分组展示（还是最多 24 个），点了就贴上 */
-  function sugGroupsHtml(sug) {
-    var byKey = {}, order = [];
-    sug.forEach(function (t) {
-      var s = subOf(t), c = taxCh(t) || '未归章';
-      var key = s + '\u0001' + c;
-      if (!byKey[key]) { byKey[key] = { sub: s, ch: c, list: [] }; order.push(key); }
-      byKey[key].list.push(t);
+  /* m31296：打标签改成目录式逐级挑（科目 › 章 › 考点），像主页侧边栏那样，不再平铺一大串 */
+  var EDIT_NAV = { sub: '', ch: '' };
+  function pickerChapters(s) {
+    var out = [], t = taxo();
+    if (t && t.chapters) (t.chapters(s) || []).forEach(function (c) { if (c && out.indexOf(c) < 0) out.push(c); });
+    TAGV.forEach(function (x) {
+      if (BASIC_TAGS.indexOf(x) >= 0) return;
+      if (subOf(x) !== s) return;
+      var c = taxCh(x);
+      if (c && out.indexOf(c) < 0) out.push(c);
     });
-    var left = 24, parts = [];
-    order.forEach(function (key) {
-      if (left <= 0) return;
-      var g = byKey[key], use = g.list.slice(0, left);
-      left -= use.length;
-      parts.push('<span class="tedit-chapgrp"><span class="tedit-chap">' + esc((g.sub ? g.sub + ' › ' : '') + g.ch) + '</span>'
-        + use.map(function (t) { return '<button class="vocab-chip" data-tagadd="' + esc(t) + '">' + esc(t) + '</button>'; }).join('')
-        + '</span>');
+    var none = TAGV.some(function (x) { return BASIC_TAGS.indexOf(x) < 0 && subOf(x) === s && !taxCh(x); });
+    return { list: out, none: none };
+  }
+  function pickerTags(s, c) {
+    var out = [], seen = {}, t = taxo();
+    if (c !== '__none' && t && t.secs) (t.secs(s, c) || []).forEach(function (x) { if (!seen[x]) { seen[x] = 1; out.push(x); } });
+    TAGV.forEach(function (x) {
+      if (BASIC_TAGS.indexOf(x) >= 0) return;
+      if (subOf(x) !== s) return;
+      var cc = taxCh(x);
+      if (c === '__none' ? !cc : cc === c) { if (!seen[x]) { seen[x] = 1; out.push(x); } }
     });
-    return '<div class="tedit-sug">' + parts.join('')
-      + (sug.length > 24 ? '<span class="small muted">…共 ' + sug.length + ' 个（统计页能看全部）</span>' : '') + '</div>';
+    return out;
+  }
+  function pickerHtml(k) {
+    var cur = tagsOf(k), nav = EDIT_NAV;
+    var crumb = '<div class="tp-crumb">'
+      + '<button type="button" class="tp-crumb-i' + (nav.sub ? '' : ' on') + '" data-tpnav="" data-tpch="">全部科目</button>';
+    var body = '';
+    if (!nav.sub) {
+      body = '<div class="tp-chips">' + BASIC_TAGS.map(function (s) {
+        return '<button type="button" class="tp-chip" data-tpnav="' + esc(s) + '" data-tpch="">' + esc(s) + '</button>';
+      }).join('') + '</div>';
+    } else {
+      crumb += '<i>›</i><button type="button" class="tp-crumb-i' + (nav.ch ? '' : ' on') + '" data-tpnav="' + esc(nav.sub) + '" data-tpch="">' + esc(nav.sub) + '</button>';
+      if (!nav.ch) {
+        var p = pickerChapters(nav.sub);
+        var listC = p.list.map(function (c) {
+          return '<button type="button" class="tp-chip" data-tpnav="' + esc(nav.sub) + '" data-tpch="' + esc(c) + '">' + esc(c) + '</button>';
+        }).join('');
+        if (p.none) listC += '<button type="button" class="tp-chip" data-tpnav="' + esc(nav.sub) + '" data-tpch="__none">未归章</button>';
+        body = '<div class="tp-chips">' + (listC || '<span class="small muted">这个科目暂时没有章</span>') + '</div>';
+      } else {
+        var chName = nav.ch === '__none' ? '未归章' : nav.ch;
+        crumb += '<i>›</i><span class="tp-crumb-i on">' + esc(chName) + '</span>';
+        var list = pickerTags(nav.sub, nav.ch);
+        body = '<div class="tp-chips">' + (list.length ? list.map(function (x) {
+          var on = cur.indexOf(x) >= 0;
+          return on
+            ? '<button type="button" class="vocab-chip on" data-tagdel="' + esc(x) + '" title="已经在题上了，点一下去掉">' + esc(x) + ' <i>✓</i></button>'
+            : '<button type="button" class="vocab-chip" data-tagadd="' + esc(x) + '" title="点一下加到这道题">' + esc(x) + '</button>';
+        }).join('') : '<span class="small muted">这一章还没有考点</span>') + '</div>';
+      }
+    }
+    return crumb + '</div><div class="tp-body">' + body + '</div>';
   }
   function editorHtml(k) {
     var cur = tagsOf(k);
     var curUser = cur.filter(function (t) { return BASIC_TAGS.indexOf(t) < 0; });
     var userVocab = TAGV.filter(function (t) { return BASIC_TAGS.indexOf(t) < 0; });
-    var sug = userVocab.filter(function (t) { return curUser.indexOf(t) < 0; });
     var basicRow = '<div class="basic-seg tag-basic-row"><span class="basic-seg-label">基本</span>'
       + '<div class="basic-seg-opts">'
       + BASIC_TAGS.map(function (t) {
@@ -871,8 +906,7 @@
       + '<button class="btn tiny primary" data-tagadd="1">加</button>'
       + '<button class="btn tiny" data-tagclose="1">收起</button></div>'
       + '<datalist id="tagVocabList">' + userVocab.map(function (t) { return '<option value="' + esc(t) + '"></option>'; }).join('') + '</datalist>'
-      + (sug.length ? sugGroupsHtml(sug)
-        : '<div class="tedit-sug small muted">还没有自定义词条：统计页有「批量导入 / 让 AI 起一份」，或者你直接打字（打过的会自动进词表）。</div>')
+      + pickerHtml(k)
       + '</div>';
   }
   /* 就地重画：只动标签行/编辑框，不整页重画 —— 免得把正在生成的东西冲掉 */
@@ -892,7 +926,7 @@
     var old = row.querySelector('.tagedit');
     if (old && keep) return;
     if (old) old.remove();
-    else row.insertAdjacentHTML('beforeend', editorHtml(k));
+    else { if (!keep) { EDIT_NAV.sub = ''; EDIT_NAV.ch = ''; } row.insertAdjacentHTML('beforeend', editorHtml(k)); }
     var inp = row.querySelector('.tedit-input');
     if (inp) setTimeout(function () { try { inp.focus(); } catch (e) {} }, 30);
   }
@@ -914,6 +948,13 @@
       if (e.target.closest('[data-taghide]')) {
         e.preventDefault(); e.stopPropagation();
         toggleHideTags();
+        drawTags();
+        return;
+      }
+      var navB = e.target.closest('[data-tpnav]');
+      if (navB) {
+        EDIT_NAV.sub = navB.getAttribute('data-tpnav') || '';
+        EDIT_NAV.ch = navB.getAttribute('data-tpch') || '';
         drawTags();
         return;
       }
@@ -1080,14 +1121,14 @@
     var empty = '';
     if (!st.rows.length) {
       empty = '<div class="note" style="margin-top:10px">'
-        + (counts.all ? '这个筛选下还没有考点标签。换个科，或者点「全部」。'
-          : '还没有任何考点标签。顺序是：① 先把你的考点词表导进来（下面「考点词表」那块，一行一个，也可以直接粘贴一整份）；'
-            + '② 再让 AI 读每道题、从词表里挑标签贴上去（「让 AI 打标签」那块）。')
-        + '<div class="small muted">没打标签的题：' + st.total + ' 道。标签只存本机，会跟导出备份一起走。</div></div>';
+        + (counts.all ? '这个筛选下还没有考点标签。' : '还没有任何考点标签。')
+        + '</div>';
     } else if (!showRows.length) {
       empty = '<div class="note" style="margin-top:10px">没搜到「' + esc(q) + '」相关的考点。换个词试试。</div>';
     }
-    return '<div class="card">'
+    return basicBoxHtml() + '<div class="tag-flow-arrow" aria-hidden="true">↓</div>'
+      + aiBoxHtml()
+      + '<div class="card">'
       + '<div class="tag-filters">' + subRow + chRow + (st.rows.length ? pickRow : '') + '</div>'
       + '<div class="tools" style="margin-top:8px">'
       + '<span class="mini-tag">共 ' + st.tags + ' 个考点</span>'
@@ -1098,14 +1139,13 @@
       + '<span class="spacer-grow"></span>'
       + '<button class="btn tiny primary" data-act="tagweak"' + (weak.keys.length ? '' : ' disabled') + '>刷最弱的 3 个考点</button>'
       + '<button class="btn tiny" data-act="tagvocab">管理考点词表</button>'
-      + '<button class="btn tiny" data-tagtobottom>🏷 打标签</button>'
       + '</div>'
       + (showRows.length ? '<div class="small muted" style="margin:6px 0 4px">按正确率排（样本够的在前；已答 &lt; 5 题标「样本不足」）。点一行看这个考点下的题。</div>' + rows + pager : '')
       + empty
       + '<div class="tag-weak-line" id="tagWeakLine">' + (weak.tags.length
         ? '「刷最弱的 3 个考点」现在是：<b>' + esc(weak.tags.join('、')) + '</b>（共 ' + weak.keys.length + ' 题）'
         : '') + '</div>'
-      + '</div>' + vocabBoxHtml() + aiBoxHtml() + basicBoxHtml();
+      + '</div>' + vocabBoxHtml();
   }
   function vocabBoxHtml() {
     try { if (typeof learnSubAll === 'function') learnSubAll(); } catch (e) {}
@@ -1165,8 +1205,8 @@
       + '<div class="tools" style="margin:8px 0 0"><button class="btn tiny primary" data-vocablistok="1">导入这些考点</button>'
       + '<button class="btn tiny" data-vocablistclose="1">取消</button>'
       + '<span class="spacer-grow"></span><span class="tl" id="tagVocabBulkState"></span></div></div>') : '';
-    return '<div class="card" id="tagVocabCard"><h3 class="tag-h">考点词表 <span class="small muted">'
-      + '"' + userTags.length + '" 个自定义 · 6 个基本固定 · AI 只从这里面挑标签，统计才不会散</span></h3>'
+    return '<details class="fold tagfold" id="tagVocabFold"><summary>考点词表' + (userTags.length ? '（' + userTags.length + '）' : '') + '</summary><div class="fold-body">'
+      + '<div class="card" id="tagVocabCard">'
       + '<div class="tools" style="margin:6px 0"><input class="inp" id="tagVocabInp" placeholder="加一个考点，比如：免疫应答" maxlength="32">'
       + '<button class="btn tiny primary" data-vocabadd="1">加进词表</button>'
       + '<button class="btn tiny" data-vocablist="1">批量导入考点（粘贴一串）</button>'
@@ -1178,7 +1218,7 @@
       + '</div>'
       + bulk
       + basicRow
-      + '<div class="vocab-box" id="tagVocabBox">' + (rows || '<span class="small muted">还没有自定义标签。基本 7 个已固定，可直接挂题；自定义词表可以批量导入或让 AI 起一份。</span>') + '</div></div>';
+      + '<div class="vocab-box" id="tagVocabBox">' + (rows || '<span class="small muted">还没有自定义标签</span>') + '</div></div></div></details>';
   }
   function escAttr(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -1212,22 +1252,49 @@
       });
     });
   }
-  /* 第 7 条：标签搜索支持 AI 模糊 —— 把口语描述交给 AI，从现有考点词表里挑 1–3 个最接近的。
-     第 7 条：标签搜索相似度匹配——按字面相似度从现有考点词表里挑 1–3 个最接近的。 */
+  /* AI 找标签：先让 AI 推测相关说法（同义词、缩写、近音错字），再按相似度从考点词表里挑 1–3 个最接近的；
+     AI 不可用/没结果时退回本地字面相似度（没有一模一样的也取最相近的一个）。 */
   function aiPickTags(text, pool, cb) {
     var t = String(text || '').trim();
     if (!t || t.length < 2 || !pool || !pool.length) { cb([]); return; }
-    /* 相似度：按字面相似度从考点词表里挑最像的几个（不扩展词、不调用 AI） */
-    if (window.QSIM) {
-      var scored = pool.map(function (p) { return { p: p, s: QSIM.score(t, p) }; })
-        .filter(function (x) { return x.s >= 0.45; })
-        .sort(function (a, b) { return b.s - a.s; })
-        .slice(0, 3).map(function (x) { return x.p; });
-      cb(scored);
-      return;
+    var done = false;
+    function finish(terms, fromAi) {
+      if (done) return; done = true;
+      var qs = (terms && terms.length ? terms : [t]).slice(0, 12);
+      var scored = pool.map(function (p) {
+        var s = 0;
+        for (var i = 0; i < qs.length; i++) {
+          var v = window.QSIM ? QSIM.score(qs[i], p) : 0;
+          if (v > s) s = v;
+        }
+        return { p: p, s: s };
+      }).sort(function (a, b) { return b.s - a.s; });
+      var top = scored.slice(0, 3);
+      var thr = fromAi ? 0.30 : 0.45;
+      var out = top.filter(function (x) { return x.s >= thr; }).map(function (x) { return x.p; });
+      if (!out.length) out = top.filter(function (x) { return x.s > 0; }).slice(0, 1).map(function (x) { return x.p; });
+      cb(out);
     }
-    cb([]);
-    return;
+    if (!window.aiChat) { finish([t], false); return; }
+    var msgs = [
+      { role: 'system', content: '你是医学考研「考点标签」检索助手。用户会给你一句想找的考点描述（可能有错别字、口语、简称）。请推测它可能对应的规范考点关键词，包含：同义词、简称/缩写、常见错别字或近音写法（例如「心脏梗死」→「心肌梗死」「心梗」「冠心病」；「喘不上气」→「呼吸困难」「哮喘」）。只输出 JSON：{"terms":["词1","词2"]}，最多 8 个，不要解释。' },
+      { role: 'user', content: '要找的考点：' + t }
+    ];
+    var timer = setTimeout(function () { finish([t], false); }, 16000);
+    try {
+      Promise.resolve(window.aiChat(msgs, null, null, { stream: false, temp: 0.2, maxTokens: 600 })).then(function (txt) {
+        clearTimeout(timer);
+        var terms = [];
+        try {
+          var s = String(txt || '').replace(/```(?:json)?/gi, '').trim();
+          var a = s.indexOf('{'), b = s.lastIndexOf('}');
+          var o = (a >= 0 && b > a) ? JSON.parse(s.slice(a, b + 1)) : null;
+          if (o && Array.isArray(o.terms)) terms = o.terms.map(function (x) { return String(x || '').trim(); }).filter(function (x) { return x && x.length <= 40; });
+        } catch (e0) {}
+        if (!terms.length) terms = String(txt || '').split(/[、,，\s]+/).map(function (x) { return x.replace(/^[-•\d.、]+/, '').trim(); }).filter(function (x) { return x && x.length <= 24; });
+        finish([t].concat(terms), terms.length > 0);
+      }, function () { clearTimeout(timer); finish([t], false); });
+    } catch (e1) { clearTimeout(timer); finish([t], false); }
   }
   function aiBoxHtml() {
     var banks = [];
@@ -1236,12 +1303,10 @@
     banks.forEach(function (b) { (b.questions || []).forEach(function (q) { total++; if (userTagsOf(keyOf(b, q)).length) tagged++; }); });
     var todo = total - tagged;
     var userVocab = TAGV.filter(function (t) { return BASIC_TAGS.indexOf(t) < 0; });
-    return '<details class="fold tagfold" id="tagAiBox"><summary>🏷 让 AI 打标签</summary><div class="fold-body"><div class="card" id="tagAiCard">'
-      + '<div class="small muted" style="margin:2px 0 8px">还没打的 <b>' + todo + '</b> / ' + total + ' 道 · 按你的词表逐题挑，中途可停</div>'
+    return '<details class="fold tagfold" id="tagAiBox" open><summary>🏷 让 AI 打标签</summary><div class="fold-body"><div class="card" id="tagAiCard">'
       + '<div class="tools" style="margin:0">'
       + bankScopeHtml('tagScope')
       + '<button class="btn tiny primary" id="tagGo"' + (todo && userVocab.length ? '' : ' disabled') + '>给没标签的题贴标签</button>'
-      + '<button class="btn tiny" id="tagGenVocab">词表空着？让 AI 起一份</button>'
       + '<button class="btn tiny" id="tagStop" style="display:none">停止</button>'
       + (JOB.undo ? '<button class="btn tiny" id="tagUndo" title="把这次 AI 打的标签整体撤回到开跑前（六科不动）">撤销这次打标签</button>' : '')
       + '<span class="spacer-grow"></span><span class="tl" id="tagAiState"></span></div>'
@@ -1257,8 +1322,7 @@
         if (!tagsOf(keyOf(b, q)).some(function (t) { return BASIC_TAGS.indexOf(t) >= 0; })) todo++;
       });
     });
-    return '<div class="card" id="tagBasicCard"><h3 class="tag-h">一键分七科标签 <span class="small muted">AI 读题，从 生理 / 生化 / 病理 / 内科 / 外科 / 人文 / 政治 里选唯一一科</span></h3>'
-      + '<div class="small muted" style="margin:2px 0 8px">没分科的优先，用户标签保留，中途可停</div>'
+    return '<div class="card" id="tagBasicCard"><h3 class="tag-h">一键分七科标签</h3>'
       + '<div class="tools" style="margin:0">'
       + bankScopeHtml('basicScope')
       + '<button class="btn tiny primary" id="basicGo"' + (todo ? '' : ' disabled') + '>' + (todo ? '一键分七科标签（' + todo + ' 题）' : '全部已分好') + '</button>'
@@ -2032,6 +2096,8 @@
         return;
       }
       if (e.target.closest('[data-act="tagvocab"]')) {
+        var f2 = document.getElementById('tagVocabFold');
+        if (f2) f2.open = true;
         var box2 = document.getElementById('tagVocabCard');
         if (box2) box2.scrollIntoView({ block: 'start' });
         return;

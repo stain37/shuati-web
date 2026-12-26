@@ -60,10 +60,10 @@
   /* 注意：404 也是可缓存响应。之前用 ?t=<今天日期> + force-cache，
      站点重建那几分钟里拿到过一次 404，就会被浏览器缓存一整天 → 一直“目录没读出来”。
      现在：版本号做 key；重试时带随机数 + no-store，绝不吃坏缓存。 */
-  var LEC_VER = '20261116b';
+  var LEC_VER = '20261226a';
   /* 讲义目录单独一个版本号：目录里加了一份讲义时只让它重下（105KB），
      不必把 LEC_VER 一起抬起来——那样连十几 MB 的文字块缓存都会失效。 */
-  var IDX_VER = '20261118c';
+  var IDX_VER = '20261226a';
   function fetchJson(url, tries, ms) {
     tries = tries || 1;
     return new Promise(function (resolve, reject) {
@@ -364,8 +364,7 @@
         '<span id="lecPinState" class="lec-pinstate"></span>' +
         '<button class="lec-x" data-lec="close" title="关闭（Esc）">×</button></div>' +
       '<div class="lec-bar">' +
-        '<button id="lecScopeBtn" class="lec-scope" data-lec="scope" title="定位范围（自动 / 指定讲义 / 指定科目）">🎯 自动</button>' +
-      '<button class="lec-scope" data-lec="ovask" title="把这个知识点在全库讲义里的内容拼成一份总览">🧩 总览</button>' +
+        '<button id="lecScopeBtn" class="lec-scope" data-lec="scope" title="搜索与定位范围（自动 / 指定讲义 / 指定科目）">🎯 自动</button>' +
         '<select id="lecFile" class="lec-sel" title="换一份讲义"></select>' +
         '<div class="lec-pager">' +
           '<button data-lec="prev" title="上一页（←）">‹</button>' +
@@ -374,31 +373,37 @@
           '<button data-lec="next" title="下一页（→）">›</button>' +
         '</div>' +
       '</div>' +
-      '<div class="lec-find"><input id="lecFind" type="search" placeholder="搜讲义里的字…（空格分隔＝都要有）" title="多个词用空格隔开，只出同时包含这些词的页"><button data-lec="find" title="搜一下（回车也行）">🔎</button><button class="lec-aib" data-lec="aifind" title="相似度搜索：按查询与讲义正文的字面相似度匹配（不扩展词、不调用 AI）">✨ 相似度</button>' +
-        '<label class="lec-fa" title="勾上＝在这套题库相关的全部讲义里找；不勾＝只找当前这份"><input type="checkbox" id="lecFindAll">全部讲义</label></div>' +
+      '<div class="lec-find"><input id="lecFind" type="search" placeholder="搜讲义里的字…（空格分隔＝都要有）" title="多个词用空格隔开，只出同时包含这些词的页；范围见上面的「自动」"><button data-lec="find" title="搜索（回车也行）">🔎</button><button class="lec-aib" data-lec="aifind" title="相似度模式：开启后再点 🔎 或回车，按字面相似度匹配（不扩展词、不调用 AI）" aria-pressed="false">✨ 相似度</button></div>' +
       '<div class="lec-aiterms" id="lecAiTerms" hidden></div>' +
       '<div class="lec-hits" id="lecHits" hidden></div>' +
       '<div class="lec-body" id="lecBody"><img id="lecImg" alt="讲义原页"><div id="lecEmpty" class="lec-empty">暂无页图</div></div>' +
       '<div class="lec-foot">' +
         '<button class="btn" data-lec="zoom">⤢ 放大看</button>' +
         '<button class="btn" data-lec="pdf">📄 看整本 PDF</button>' +
-        '<button class="btn" data-lec="notes" title="打开知识点笔记">📚 我的笔记</button>' +
         '<button class="btn lec-hard" data-lec="hardreset" title="讲义一直加载不出来时点这个：清掉本站缓存再重载（题库/作答不受影响）">🧹 清缓存重载</button>' +
       '</div>';
     var zoom = ce('div', 'lec-zoom'); zoom.id = 'lecZoom';
-    zoom.innerHTML = '<div class="lec-zbar"><b>讲义原页 · 放大</b><span>点空白处、按 Esc 或点右上角关闭</span>' +
+    zoom.innerHTML = '<div class="lec-zbar"><b>讲义原页 · 放大</b><span>滚轮缩放 · 拖动平移 · 双指缩放 · 双击复位</span>' +
       '<button class="lec-zx" data-lec="unzoom" title="关闭（Esc）">×</button></div>' +
-      '<img alt="讲义原页（放大）">';
+      '<div class="lec-zstage"><img alt="讲义原页（放大）" draggable="false"></div>' +
+      '<div class="lec-zctl">' +
+        '<button class="lec-zbtn" data-lec="zout" title="缩小" aria-label="缩小">−</button>' +
+        '<input class="lec-zrange" type="range" min="1" max="6" step="0.1" value="1" aria-label="缩放倍数">' +
+        '<b class="lec-zval">1.0×</b>' +
+        '<button class="lec-zbtn" data-lec="zin" title="放大" aria-label="放大">＋</button>' +
+        '<button class="lec-zbtn lec-zfit" data-lec="zfit" title="回到适应窗口">适应</button>' +
+      '</div>';
     document.body.appendChild(mask); document.body.appendChild(sheet); document.body.appendChild(zoom);
+    bindZoomGestures(zoom);
     el = { mask: mask, sheet: sheet, meta: $('#lecMeta'), sel: $('#lecFile'), page: $('#lecPage'), total: $('#lecTotal'), img: $('#lecImg'), empty: $('#lecEmpty'), zoom: zoom,
-      hits: $('#lecHits'), find: $('#lecFind'), findAll: $('#lecFindAll'), aiTerms: $('#lecAiTerms') };
+      hits: $('#lecHits'), find: $('#lecFind'), aiBtn: sheet.querySelector('.lec-aib'), aiTerms: $('#lecAiTerms') };
+    aiModePaint();
 
     /* 背景点击不关闭：避免误触退出（只认右上角 × 和 Esc） */
     sheet.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-lec]'); if (!b) return;
       var a = b.getAttribute('data-lec');
       if (a === 'close') { REOPEN_ON_CLOSE = true; return close(); }
-      if (a === 'notes') { close(); location.hash = '#/notes'; return; }
       if (a === 'aisum') return aiSum();
       if (a === 'sumext') { var h2 = aiSumHost(); if (h2) aiSumFold(h2, !h2.querySelector('.lec-sumhid')); return; }
       if (a === 'aisumx') { var c2 = document.getElementById('lecSumCard'); if (c2) { c2.hidden = true; c2.innerHTML = ''; } var h3 = aiSumHost(); if (h3) aiSumFold(h3, false); return; }
@@ -416,24 +421,33 @@
       if (a === 'zoom') return doZoom();
       if (a === 'unzoom') return unzoom();
       if (a === 'pdf') return openPdf();
-      if (a === 'find') return doFind();
-      if (a === 'aifind') return aiFind();
+      if (a === 'find') return runFind();
+      if (a === 'aifind') return toggleAiMode();
       if (a === 'aiterm') { var w = b.getAttribute('data-w') || ''; if (el.find) el.find.value = w; hideAiTerms(); return doFind(); }
       if (a === 'imgretry') { IMG_TRIED = {}; return paint(); }
       if (a === 'retry') return ensureIndex(true);
       if (a === 'hardreset') return hardReset();
       if (a === 'hit') return goHit(b.getAttribute('data-i'));
     });
-    zoom.addEventListener('click', function (ev) { if (ev.target.closest('[data-lec="unzoom"]') || ev.target === zoom) unzoom(); });
+    zoom.addEventListener('click', function (ev) {
+      var zb = ev.target.closest('[data-lec]');
+      if (zb) {
+        var za = zb.getAttribute('data-lec');
+        if (za === 'unzoom') return unzoom();
+        if (za === 'zin') return zoomStep(1.25);
+        if (za === 'zout') return zoomStep(1 / 1.25);
+        if (za === 'zfit') return zoomFit();
+      }
+      if (ev.target === zoom) unzoom();
+    });
     el.sel.addEventListener('change', function () { CUR.src = el.sel.value; CUR.p = 1; paint(); remember(); });
     el.page.addEventListener('change', function () { go(parseInt(el.page.value, 10) || 1); });
     if (el.find) {
       el.find.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') { ev.preventDefault(); doFind(); }
+        if (ev.key === 'Enter') { ev.preventDefault(); runFind(); }
         else if (ev.key === 'Escape') { hideHits(); ev.stopPropagation(); }
       });
       el.find.addEventListener('input', function () { if (!el.find.value.trim()) hideHits(); });
-      if (el.findAll) el.findAll.addEventListener('change', function () { if (el.find.value.trim()) doFind(); });
     }
     document.addEventListener('keydown', function (ev) {
       /* Esc 的优先级：范围弹层 → 放大图 → 讲义抽屉本身。谁在最上面就只关谁，
@@ -661,19 +675,33 @@
     });
     return (a > 0 ? '…' : '') + out + (b < t.length ? '…' : '');
   }
+  /* ---------- 相似度模式：只是开关，点 🔎 / 回车才真正搜索 ---------- */
+  var LECAI = { on: false };
+  function aiModePaint() {
+    var b = el && el.aiBtn; if (!b) return;
+    b.classList.toggle('on', LECAI.on);
+    b.setAttribute('aria-pressed', LECAI.on ? 'true' : 'false');
+    b.title = LECAI.on
+      ? '相似度模式已开：再点 🔎 或回车，按字面相似度匹配'
+      : '相似度模式：开启后再点 🔎 或回车，按字面相似度匹配（不扩展词、不调用 AI）';
+  }
+  function toggleAiMode() {
+    LECAI.on = !LECAI.on;
+    aiModePaint();
+    toast(LECAI.on ? '相似度模式已开：再点 🔎 或回车搜索' : '相似度模式已关：按关键词搜索', 1800);
+  }
+  function runFind() { if (LECAI.on) return aiFind(); return doFind(); }
   function doFind() {
     var raw = (el.find && el.find.value || '').trim();
     if (!raw) { hideHits(); return; }
     var parts = findParts(raw), terms = parts.inc, exc = parts.exc;
     if (!terms.length) { hideHits(); toast('至少写一个要搜的词（以 - 开头的算排除）'); return; }
     if (terms.join('').length < 2) toast('至少两个字，不然搜出来一大片');
-    var all = !!(el.findAll && el.findAll.checked);
-    (all ? loadText() : loadTextSubj()).then(function (rows) {
+    scopeRows().then(function (rows) {
       var out = [];
-      if (!(rows || []).length) { aiTermsBox('讲义文字还没下载下来（第一次要等一会儿），再点一次「✨ AI」试试', terms); return; }
+      if (!(rows || []).length) { toast('这个范围里还没有讲义文字索引（第一次要等一会儿），再点一次 🔎 试试'); return; }
       (rows || []).forEach(function (r) {
         if (!r || !r.t) return;
-        if (!all && r.src !== CUR.src) return;
         var t = String(r.t), low = t.toLowerCase(), n = 0, ok = true;
         for (var b = 0; b < exc.length; b++) { if (low.indexOf(exc[b].toLowerCase()) >= 0) { ok = false; break; } }
         if (!ok) return;
@@ -688,7 +716,7 @@
       out.sort(function (a, b) { return (b.same ? 1 : 0) - (a.same ? 1 : 0) || b.n - a.n || a.p - b.p; });
       HITS = out.slice(0, 30);
       renderHits(terms, exc);
-      if (!HITS.length) toast('没搜到「' + terms.join(' + ') + '」' + (all ? '' : '') + '（扫描页没有文字，只能靠 📌 手动绑）');
+      if (!HITS.length) toast('没搜到「' + terms.join(' + ') + '」（扫描页没有文字，只能靠 📌 手动绑）');
     }).catch(function (e) { toast('讲义文字还没准备好：' + (e.message || e)); });
   }
   /* ---------- 相似度搜索：把词扩成同义词/近义词/相关概念，再合并命中 ---------- */
@@ -732,16 +760,13 @@
   }
   function aiFind() {
     var raw = (el.find && el.find.value || '').trim();
-    if (!raw) { toast('先写要搜的词，再按 ✨ 相似度'); return; }
+    if (!raw) { toast('先写要搜的词，再点 ✨ 相似度 开启模式，然后点 🔎'); return; }
     if (!window.QSIM) { toast('相似度模块没加载，刷新一次再试'); return; }
-    var all = !!(el.findAll && el.findAll.checked) || !CUR.src;   /* 没打开某份讲义时按「全部讲义」搜 */
-    aiTermsBox('✨ 相似度搜索：按查询与讲义正文的字面相似度匹配（不扩展词、不调用 AI）');
-    (all ? loadText() : loadTextSubj()).then(function (rows) {
-      if (!(rows || []).length) { aiTermsBox('讲义文字还没下载下来（第一次要等一会儿），再试一次'); return; }
+    scopeRows().then(function (rows) {
+      if (!(rows || []).length) { toast('这个范围里还没有讲义文字索引（第一次要等一会儿），再试一次'); return; }
       var out = [], seen = {};
       (rows || []).forEach(function (r) {
         if (!r || !r.t) return;
-        if (!all && r.src !== CUR.src) return;
         var t = String(r.t);
         var sc = QSIM.score(raw, t);
         if (sc < 0.55) return;
@@ -752,16 +777,16 @@
       });
       out.sort(function (a, b) { return (b.same ? 1 : 0) - (a.same ? 1 : 0) || b.n - a.n || a.p - b.p; });
       HITS = out.slice(0, 40);
-      renderAiHits(raw, [raw], all, '');
+      renderAiHits(raw, [raw], '');
       if (!HITS.length) toast('没有相似度够高的页（换个说法试试）');
     }).catch(function (e) { toast('讲义文字还没准备好：' + aiMsg(e)); });
   }
   /* 旧接口：保留空壳，避免别处引用报错 */
   function aiUnion(raw, terms, all) { aiFind(); }
-  function renderAiHits(raw, terms, all, note) {
+  function renderAiHits(raw, terms, note) {
     if (!el.hits) return;
     if (!HITS.length) { el.hits.innerHTML = ''; el.hits.hidden = true; return; }
-    var h = '<div class="lec-hits-t">' + (note ? note + ' · ' : (all ? '全部讲义 · ' : '本讲义 · ')) + '相似度搜索「' + escHtml(raw) + '」找到 '
+    var h = '<div class="lec-hits-t">' + (note ? note + ' · ' : '') + '相似度模式 · ' + escHtml(scopeName()) + ' · 「' + escHtml(raw) + '」找到 '
       + HITS.length + ' 页</div>';
     HITS.forEach(function (r, i) {
       h += '<button class="lec-hit" data-lec="hit" data-i="' + i + '">' +
@@ -782,8 +807,7 @@
     if (typeof terms === 'string') terms = findTerms(terms);
     if (!(terms instanceof Array)) terms = [];
     exc = exc || [];
-    var head = (el.findAll && el.findAll.checked ? '全部讲义 · ' : '本讲义 · ') +
-      '找到 ' + HITS.length + ' 页' + (terms.length > 1 ? '（同时包含：' + terms.join(' / ') + '）' : '') +
+    var head = scopeName() + ' · 找到 ' + HITS.length + ' 页' + (terms.length > 1 ? '（同时包含：' + terms.join(' / ') + '）' : '') +
       (exc.length ? '（排除：' + exc.join(' / ') + '）' : '');
     var h = '<div class="lec-hits-t">' + head + '（点一条跳过去）</div>';
     HITS.forEach(function (r, i) {
@@ -806,13 +830,96 @@
   }
   function go(p) { CUR.p = p; paint(); }
 
+  var ZV = { z: 1, x: 0, y: 0, drag: false, sx: 0, sy: 0, ox: 0, oy: 0, pts: {}, pd: 0, pz: 1 };
+  function zoomParts() {
+    var z = document.getElementById('lecZoom'); if (!z) return null;
+    return { z: z, stage: z.querySelector('.lec-zstage'), img: z.querySelector('.lec-zstage img'), rng: z.querySelector('.lec-zrange'), val: z.querySelector('.lec-zval') };
+  }
+  function zoomClamp(v) { return Math.max(1, Math.min(6, Math.round(v * 100) / 100)); }
+  function zoomApply() {
+    var p = zoomParts(); if (!p || !p.img) return;
+    if (p.stage) {
+      var mx = Math.max(0, (p.img.offsetWidth * ZV.z - p.stage.clientWidth) / 2);
+      var my = Math.max(0, (p.img.offsetHeight * ZV.z - p.stage.clientHeight) / 2);
+      ZV.x = Math.max(-mx, Math.min(mx, ZV.x));
+      ZV.y = Math.max(-my, Math.min(my, ZV.y));
+    }
+    p.img.style.transform = 'translate(' + ZV.x + 'px,' + ZV.y + 'px) scale(' + ZV.z + ')';
+    if (p.rng) p.rng.value = String(ZV.z);
+    if (p.val) p.val.textContent = ZV.z.toFixed(1) + '×';
+  }
+  function zoomSet(v) {
+    ZV.z = zoomClamp(v);
+    if (ZV.z <= 1.001) { ZV.x = 0; ZV.y = 0; }
+    zoomApply();
+  }
+  function zoomStep(f) { zoomSet(ZV.z * f); }
+  function zoomFit() { ZV.z = 1; ZV.x = 0; ZV.y = 0; zoomApply(); }
+  function bindZoomGestures(z) {
+    var p = zoomParts(); if (!p || !p.stage) return;
+    var stage = p.stage;
+    z.addEventListener('wheel', function (ev) {
+      if (!z.classList.contains('on')) return;
+      ev.preventDefault();
+      if (ev.deltaY) zoomSet(ZV.z * (ev.deltaY < 0 ? 1.12 : 1 / 1.12));
+    }, { passive: false });
+    if (p.rng) p.rng.addEventListener('input', function () { zoomSet(parseFloat(p.rng.value) || 1); });
+    stage.addEventListener('dblclick', function () { zoomFit(); });
+    stage.addEventListener('pointerdown', function (ev) {
+      if (!z.classList.contains('on')) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ZV.pts[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var ids = Object.keys(ZV.pts);
+      if (ids.length >= 2) {
+        var a = ZV.pts[ids[0]], b = ZV.pts[ids[1]];
+        ZV.pd = Math.hypot(a.x - b.x, a.y - b.y); ZV.pz = ZV.z; ZV.drag = false;
+        if (ev.cancelable) ev.preventDefault();
+        return;
+      }
+      if (ZV.z > 1.001) {
+        ZV.drag = true; ZV.sx = ev.clientX; ZV.sy = ev.clientY; ZV.ox = ZV.x; ZV.oy = ZV.y;
+        try { stage.setPointerCapture(ev.pointerId); } catch (e) {}
+        if (ev.cancelable) ev.preventDefault();
+      }
+    });
+    stage.addEventListener('pointermove', function (ev) {
+      if (!ZV.pts[ev.pointerId]) return;
+      ZV.pts[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var ids = Object.keys(ZV.pts);
+      if (ids.length >= 2) {
+        var a = ZV.pts[ids[0]], b = ZV.pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (ZV.pd > 0) zoomSet(ZV.pz * d / ZV.pd);
+        if (ev.cancelable) ev.preventDefault();
+        return;
+      }
+      if (!ZV.drag) return;
+      ZV.x = ZV.ox + (ev.clientX - ZV.sx);
+      ZV.y = ZV.oy + (ev.clientY - ZV.sy);
+      zoomApply();
+      if (ev.cancelable) ev.preventDefault();
+    });
+    function up(ev) {
+      delete ZV.pts[ev.pointerId];
+      var ids = Object.keys(ZV.pts);
+      if (ids.length < 2) ZV.pd = 0;
+      if (ZV.drag) { ZV.drag = false; try { stage.releasePointerCapture(ev.pointerId); } catch (e) {} }
+    }
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+  }
   function doZoom() {
     if (!el.img || !el.img.getAttribute('src')) return;
-    var z = $('#lecZoom'); if (!z) return;
-    z.querySelector('img').src = el.img.src;
-    z.classList.add('on');
+    var p = zoomParts(); if (!p || !p.img) return;
+    p.img.src = el.img.src;
+    ZV.z = 1; ZV.x = 0; ZV.y = 0; ZV.pts = {}; ZV.drag = false; ZV.pd = 0;
+    zoomApply();
+    p.z.classList.add('on');
   }
-  function unzoom() { var z = $('#lecZoom'); if (z) z.classList.remove('on'); }
+  function unzoom() {
+    var z = document.getElementById('lecZoom');
+    if (z) z.classList.remove('on');
+    ZV.drag = false; ZV.pts = {}; ZV.pd = 0;
+  }
 
   function openPdf() {
     var f = fileOf(CUR.src); if (!f) return;
@@ -903,14 +1010,18 @@
   }
   function loadRows(subj, label) {
     return partsFor(subj).then(function (ps) {
-      var out = [];
-      return ps.reduce(function (chain, p, i) {
-        return chain.then(function () {
-          if (label) toast('正在下载讲义文字 ' + (i + 1) + ' / ' + ps.length + '（' + p.subj + '）…');
-          return loadPart(p.id).then(function (rows) { out = out.concat(rows); })
-            .catch(function () { /* 某一块失败就跳过，别整个失败 */ });
-        });
-      }, Promise.resolve()).then(function () { return out; });
+      /* m34694：并行读各块（以前串行 reduce，12 块 10MB 要 3 秒多） */
+      if (label) toast('正在载入讲义文字（' + ps.length + ' 块）…');
+      return Promise.all(ps.map(function (p) {
+        return loadPart(p.id).catch(function () { return []; });
+      })).then(function (list) {
+        var out = [], i, j, rows;
+        for (i = 0; i < list.length; i++) {
+          rows = list[i] || [];
+          for (j = 0; j < rows.length; j++) out.push(rows[j]);
+        }
+        return out;
+      });
     });
   }
   /* 本讲义所在科目的文字（定位 / 本讲义搜索用） */
@@ -1086,8 +1197,30 @@
     var b = $('#lecScopeBtn');
     if (!b) return;
     b.textContent = scopeLabel();
-    b.title = '定位范围：' + (SCOPE.mode === 'auto' ? '全库（AI 资料检索）' : (SCOPE.mode === 'file' ? SCOPE.src : SCOPE.subj)) + '（点这里改）';
+    b.title = '搜索与定位范围：' + (SCOPE.mode === 'auto' ? '自动（全库讲义）' : (SCOPE.mode === 'file' ? SCOPE.src : SCOPE.subj)) + '（点这里改）';
     b.classList.toggle('on', SCOPE.mode !== 'auto');
+  }
+  /* 搜索 / 定位共用的范围取数：这份讲义、某个科目、或全部 */
+  function scopeRows() {
+    if (SCOPE.mode === 'file') {
+      return loadTextSubj(subjOf(SCOPE.src)).then(function (rows) {
+        return (rows || []).filter(function (r) { return r && r.src === SCOPE.src; });
+      });
+    }
+    if (SCOPE.mode === 'subj') {
+      return loadTextSubj(SCOPE.subj).then(function (rows) {
+        return (rows || []).filter(function (r) { return r && subjOf(r.src) === SCOPE.subj; });
+      });
+    }
+    return loadText();
+  }
+  function scopeName() {
+    if (SCOPE.mode === 'file') {
+      var f = fileOf(SCOPE.src);
+      return f ? ('《' + String(f.f || '').replace(/\.pdf$/i, '').slice(0, 14) + '》') : '这份讲义';
+    }
+    if (SCOPE.mode === 'subj') return (SCOPE.subj || '科目') + '讲义';
+    return '全部讲义';
   }
   function rankPages(pages, q) {
     if (!pages || !pages.length) return Promise.resolve([]);
@@ -1538,7 +1671,7 @@
       b.title = '看全部候选页（按相关度排序），点一条直接跳过去'; b.textContent = '候选';
       var bar = $('.lec-bar'); if (bar) bar.appendChild(b);
     }
-    if (n > 1) { b.style.display = ''; b.textContent = '候选 ' + (CAND_I + 1) + '/' + n + ' ▾'; }
+    if (n > 0) { b.style.display = ''; b.textContent = '候选 ' + (CAND_I + 1) + '/' + n + ' ▾'; }
     else b.style.display = 'none';
   }
   /* 单章 PDF 是从大书里切出来的：文字层里的页码是「原书页码」（如 189），
@@ -1657,22 +1790,19 @@
     try { subs = subjects() || {}; } catch (e) { subs = {}; }
     var names = Object.keys(subs).filter(function (k) { return (subs[k] || []).length; });
     var curName = (CUR.src && (fileOf(CUR.src) || {}).f) || '当前这份';
-    var h = '<div class="lec-shead"><b>去哪儿找这题的讲义页</b><button class="lec-sx" data-sc="x" title="关闭（Esc）">×</button></div>';
+    var h = '<div class="lec-shead"><b>搜索与定位范围</b><button class="lec-sx" data-sc="x" title="关闭（Esc）">×</button></div>';
     h += '<div class="lec-sbody">';
     h += '<button class="lec-sopt' + (SCOPE.mode === 'auto' ? ' on' : '') + '" data-sc="pick" data-v="auto">' +
-      '<i>🎯</i><div><b>自动（推荐）</b><span>先用 AI 解析的资料库判断是哪一份讲义，再进去逐页比语义</span></div></button>';
+      '<i>🎯</i><div><b>自动（推荐）</b></div></button>';
     h += '<button class="lec-sopt' + (SCOPE.mode === 'file' ? ' on' : '') + '" data-sc="pick" data-v="file" data-src="' + String(CUR.src || '').replace(/"/g, '&quot;') + '">' +
       '<i>📄</i><div><b>只在这份里找</b><span>' + String(curName).replace(/</g, '&lt;') + '</span></div></button>';
-    h += '<div class="lec-slabel">按科目找</div><div class="lec-schips">';
+    h += '<div class="lec-slabel">按科目找（搜索和定位都只在这个科目里）</div><div class="lec-schips">';
     for (var i = 0; i < names.length; i++) {
       var nm = names[i];
       var on = (SCOPE.mode === 'subj' && SCOPE.subj === nm) ? ' on' : '';
       h += '<button class="lec-schip' + on + '" data-sc="pick" data-v="subj" data-subj="' + nm + '">' + nm + '<em>' + subs[nm].length + '</em></button>';
     }
     h += '</div>';
-    h += '<div class="lec-srow"><label><input type="checkbox" id="lecKnowChk"' + (knowOn() ? ' checked' : '') + ' data-sc="know">优先「解题所需知识」</label><span>先让模型写出这题要用哪些知识点，再按这个算相关性</span></div>';
-    h += '<div class="lec-srow"><label><input type="checkbox" id="lecDiffChk"' + (diffOn() ? ' checked' : '') + ' data-sc="diff">鉴别题优先「对照表」</label><span>选项是多个并列概念时，先推讲这几项区别的那一页</span></div>';
-    h += '<div class="lec-sfoot">只影响「🔍 定位到这题」，不会换掉你正在看的讲义</div>';
     sheet.innerHTML = h;
     mask.appendChild(sheet);
     mask.addEventListener('click', function (ev) {
@@ -1681,8 +1811,6 @@
       var a = b.getAttribute('data-sc');
       if (a === 'x') return closeScope();
       if (a === 'pick') return pickScope(b.getAttribute('data-v'), b.getAttribute('data-subj'), b.getAttribute('data-src'));
-      if (a === 'diff') { diffSet(b.checked); toast(b.checked ? '已开启：鉴别题优先「对照表」' : '已关闭：鉴别题重排'); return; }
-      if (a === 'know') { knowSet(b.checked); toast(b.checked ? '已开启：按解题所需知识排序' : '已关闭：只按字面相似度'); return; }
     });
     document.body.appendChild(mask);
     window.__closeLecScope = function () { try { mask.parentNode.removeChild(mask); } catch (e) {} };
@@ -1695,7 +1823,8 @@
       SCOPE = { mode: 'file', src: src };
     } else if (v === 'subj') { SCOPE = { mode: 'subj', subj: subj }; }
     scopeSave(); scopePaint(); closeScope();
-    toast('定位范围：' + scopeLabel());
+    toast('搜索与定位范围：' + scopeLabel());
+    if (el.find && el.find.value.trim()) runFind();
   }
   /* 只在一份讲义里找 */
   function fileLocate(q) {
@@ -1854,7 +1983,7 @@
   var ALLROWS = null;
   function allTextRows() {
     if (ALLROWS) return Promise.resolve(ALLROWS);
-    var subs = ['病理', '内科', '生化', '生理', '外科', '狂背', '其他'];
+    var subs = ['病理', '内科', '生化', '生理', '外科', '狂背'];
     return Promise.all(subs.map(function (s) {
       return Promise.resolve().then(function () { return loadTextSubj(s); }).catch(function () { return []; });
     })).then(function (lists) {
@@ -1956,7 +2085,196 @@
   }
 
 
+  /* m35042：讲义定位改走「本地语义」——页面向量已离线算好（pdftext/lecvec.json，bge-small-zh-v1.5，int8），
+     运行时把题目送进本机向量服务（ai.js 的 aiEmbed，或本机 127.0.0.1:8099）算一次向量，
+     再和页面向量比余弦取最相近的几页；不再调用聊天模型、不联网（除本机/自配的向量接口）。
+     没配向量服务、或本机没起向量服务时，自动退回本地字面检索（同样离线、不调 AI）。 */
+  var EVIDENCE_RUN = 0, EVIDENCE_CACHE = {};
+  var VEC_VER = '20261226b', VEC_MODEL = 'bge-small-zh-v1.5', VEC_MIN = 0.5, VEC_TOP = 8;
+  /* VEC_MIN 实测校准（bge-small-zh-v1.5 + 下方检索指令前缀）：相关题 0.55–0.75，不相关（红烧肉）<0.45；
+     重新生成 pdftext/lecvec.json（换模型/改分窗）时：重新测一遍阈值，并把 VEC_VER 加一让客户端重下 */
+  var VEC_INSTR = '为这个句子生成表示以用于检索相关文章：';
+  var VEC = null, VEC_JOB = null, EVIDENCE_MODE = 'sem', EVIDENCE_REASON = '';
+  function evidenceEsc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  function loadVecIndex() {
+    if (VEC) return Promise.resolve(VEC);
+    if (VEC_JOB) return VEC_JOB;
+    VEC_JOB = fetchAsset('pdftext/lecvec.json?i=' + VEC_VER, { json: true, tries: 2, timeout: 45000, originFirst: true }).then(function (j) {
+      if (!j || !Array.isArray(j.rows) || !j.dim || !j.data) throw new Error('向量索引格式不对');
+      var bin = atob(j.data), u8 = new Uint8Array(bin.length), i;
+      for (i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      var n = j.rows.length, dim = j.dim | 0;
+      if (u8.length < n * dim) throw new Error('向量数据不完整');
+      VEC = { dim: dim, rows: j.rows, iv: new Int8Array(u8.buffer, 0, n * dim), model: j.model || VEC_MODEL };
+      return VEC;
+    }).catch(function (e) { VEC_JOB = null; throw e; });
+    return VEC_JOB;
+  }
+  function normVec(v) {
+    var n = 0, i;
+    for (i = 0; i < v.length; i++) n += v[i] * v[i];
+    if (!n) return null;
+    var k = 1 / Math.sqrt(n), out = new Array(v.length);
+    for (i = 0; i < v.length; i++) out[i] = v[i] * k;
+    return out;
+  }
+  function embedQuery(q) {
+    var qtxt = VEC_INSTR + String(q || '').replace(/\s+/g, ' ').trim().slice(0, 900);
+    if (!qtxt) return Promise.resolve(null);
+    var cfg = null;
+    try { cfg = (typeof window.aiCfg === 'function') ? window.aiCfg() : null; } catch (e) {}
+    var model = (cfg && cfg.embModel) ? String(cfg.embModel).trim() : '';
+    var p;
+    if (typeof window.aiEmbed === 'function' && (model || (cfg && cfg.embBase))) {
+      p = Promise.resolve().then(function () { return window.aiEmbed([qtxt], { model: model || VEC_MODEL }); })
+        .then(function (vs) { return (vs && vs[0]) ? vs[0] : null; });
+    } else {
+      p = Promise.resolve().then(function () {
+        return fetch('http://127.0.0.1:8099/v1/embeddings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: VEC_MODEL, input: [qtxt] }) });
+      }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (j) { var d = (j && j.data && j.data[0]) || null; return (d && Array.isArray(d.embedding)) ? d.embedding : null; });
+    }
+    return withTimeout(p, 15000).then(function (v) { return (v && v.length) ? normVec(v) : null; });
+  }
+  /* 取原文里跟题最相关的一小段（240 字）做引用：命中题干预首个子串就截那附近，找不到就取开头 */
+  function evidenceQuote(text, q, maxLen) {
+    maxLen = maxLen || 240;
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (t.length <= maxLen) return t;
+    var qn = normText(q || ''), keys = [];
+    if (qn.length >= 2) Object.keys(grams(qn)).forEach(function (k) { if (keys.length < 80 && keys.indexOf(k) < 0) keys.push(k); });
+    var out = '', map = [], i, j;
+    for (i = 0; i < t.length; i++) {
+      var nc = normText(t.charAt(i));
+      if (nc) { out += nc; for (j = 0; j < nc.length; j++) map.push(i); }
+    }
+    var at = -1;
+    for (i = 0; i < keys.length && at < 0; i++) { var p0 = out.indexOf(keys[i]); if (p0 >= 0) at = p0; }
+    if (at < 0) return t.slice(0, maxLen);
+    var st = Math.max(0, (map[at] || 0) - 40);
+    if (st + maxLen > t.length) st = Math.max(0, t.length - maxLen);
+    return t.slice(st, st + maxLen);
+  }
+  /* 页面向量离线算好（bge-small-zh-v1.5，每页 1–3 段 480 字取平均再归一），这里只算余弦 */
+  function semanticLocate(q, scope) {
+    return loadVecIndex().then(function (V) {
+      return embedQuery(q).then(function (qv) {
+        if (!qv) return { fail: '向量模型不可用' };
+        if (qv.length !== V.dim) return { fail: '向量维度不符（索引 ' + V.dim + ' 维 / 模型 ' + qv.length + ' 维）' };
+        var dim = V.dim, iv = V.iv, rows = V.rows, hits = [], i, j, base, sum, r;
+        for (i = 0; i < rows.length; i++) {
+          r = rows[i];
+          if (scope && scope.mode === 'file' && r[1] !== scope.src) continue;
+          if (scope && scope.mode === 'subj' && subjOf(r[1]) !== scope.subj) continue;
+          base = i * dim;
+          for (sum = 0, j = 0; j < dim; j++) sum += qv[j] * iv[base + j];
+          sum *= r[4];
+          if (sum >= VEC_MIN) hits.push({ i: i, s: sum });
+        }
+        hits.sort(function (a, b) { return b.s - a.s; });
+        hits = hits.slice(0, VEC_TOP);
+        if (!hits.length) return { list: [], mode: 'sem' };
+        var parts = {}, pids = [];
+        hits.forEach(function (h) { var pid = rows[h.i][3]; if (!parts[pid]) { parts[pid] = 1; pids.push(pid); } });
+        return Promise.all(pids.map(function (pid) { return loadPart(pid).catch(function () { return []; }); })).then(function (lists) {
+          var byK = {};
+          lists.forEach(function (arr) { (arr || []).forEach(function (x) { if (x && x.k) byK[x.k] = x; }); });
+          var out = [], lv = ['高度相关', '高度相关', '相关内容', '相关内容', '背景参考', '背景参考', '背景参考', '背景参考'];
+          hits.forEach(function (h, ix) {
+            var row = rows[h.i], hit = byK[row[0]];
+            if (!hit) return;
+            out.push({
+              src: row[1], p: row[2], evidenceMode: true, verified: true, level: lv[ix] || '背景参考', point: '',
+              why: '本地语义匹配 ' + Math.round(h.s * 100) + '%（' + V.model + '，本机计算、不联网）',
+              quote: evidenceQuote(hit.t, q, 240), points: [], score: h.s
+            });
+          });
+          return { list: out, mode: 'sem' };
+        });
+      });
+    }).catch(function (e) { return { fail: (e && e.message) || '向量索引读取失败' }; });
+  }
+  /* 没有向量模型时的本地兜底：字面差异检索（searchIn，本来就在用） */
+  function lexicalLocate(q, scope, rows) {
+    rows = (rows || []).filter(function (r) {
+      return r && r.t && fileOf(r.src) && (!scope || scope.mode !== 'file' || r.src === scope.src) && (!scope || scope.mode !== 'subj' || subjOf(r.src) === scope.subj);
+    });
+    var found = searchIn(rows, q) || [], out = [], lv = ['高度相关', '高度相关', '相关内容', '相关内容', '背景参考'];
+    for (var i = 0; i < found.length && out.length < 5; i++) {
+      var r = rows[found[i].i]; if (!r) continue;
+      out.push({ src: r.src, p: r.p, evidenceMode: true, verified: true, level: lv[i] || '背景参考', point: '',
+        why: '字面检索 · 命中 ' + (found[i].hit || 0) + ' 个字对', quote: evidenceQuote(r.t, q, 240), points: [], score: 0 });
+    }
+    return Promise.resolve(out);
+  }
+  function locateEvidence(q, force) {
+    var run = ++EVIDENCE_RUN, sig = scopeSig(), key = qKey(), scope = Object.assign({}, SCOPE);
+    var cacheKey = key + '|' + sig + '|' + q;
+    function current() { return run === EVIDENCE_RUN && sig === scopeSig() && key === qKey() && q === questionText(); }
+    function show(list) {
+      if (!current()) return;
+      CAND2 = list || []; CAND_I = 0;
+      closeCands(); altBtn(CAND2.length);
+      if (!CAND2.length) { if (el.meta) el.meta.textContent = EVIDENCE_MODE === 'lex' ? '没有找到相关的讲义页，可调整范围后重试' : '没有找到相关的讲义页，可换个说法或调整范围后重试'; return; }
+      var top = CAND2[0];
+      jumpToSrc(top.src, top.p, [top.level, top.point, top.why].filter(Boolean).join(' · '));
+      openEvidenceCands();
+    }
+    var cached = EVIDENCE_CACHE[cacheKey];
+    if (!force && cached && Date.now() - cached.ts < 600000) { EVIDENCE_MODE = cached.mode || 'sem'; show(cached.list); return Promise.resolve(); }
+    var T0 = Date.now();
+    CAND2 = []; closeCands(); altBtn(0);
+    if (el.meta) el.meta.textContent = '正在用本地语义查找讲义页…';
+    return loadIndex().then(function () {
+      if (!current()) return null;
+      return semanticLocate(q, scope);
+    }).then(function (res) {
+      if (!current()) return null;
+      if (res && res.list && res.list.length) return res;
+      EVIDENCE_REASON = (res && res.fail) || '';
+      if (el.meta) el.meta.textContent = (res && res.fail) ? '本地向量不可用，改用字面检索…' : '本地语义没有找到，改用字面检索…';
+      return loadRows(scope.mode === 'file' ? subjOf(scope.src) : (scope.mode === 'subj' ? scope.subj : ''), false).then(function (rows) {
+        return lexicalLocate(q, scope, rows).then(function (list) { return { list: list, mode: 'lex' }; });
+      });
+    }).then(function (out) {
+      if (!current() || !out) return;
+      EVIDENCE_MODE = out.mode || 'sem';
+      var list = out.list || [];
+      try { window.__EV_TIMES = { mode: EVIDENCE_MODE, reason: EVIDENCE_REASON, total: Date.now() - T0 }; } catch (e0) {}
+      if (list.length && list.every(function (x) { return x.verified; })) EVIDENCE_CACHE[cacheKey] = { ts: Date.now(), list: list, mode: EVIDENCE_MODE };
+      show(list);
+    }).catch(function () { if (current() && el.meta) el.meta.textContent = '讲义定位失败，请稍后重试或调整范围'; });
+  }
+  function openEvidenceCands() {
+    closeCands();
+    if (!document.getElementById('lecEvidenceStyle')) {
+      var style = ce('style'); style.id = 'lecEvidenceStyle';
+      style.textContent = '.lec-evidence{width:min(680px,94vw)!important}.lec-evidence .lec-crow{align-items:flex-start}.lec-evidence .lec-crow b,.lec-evidence .lec-crow span{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}.lec-evidence .lec-crow span{font-size:13px;opacity:1;line-height:1.6}.lec-evidence blockquote{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--primary,#2f6df6);background:rgba(127,127,127,.09);font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.lec-evidence .lec-epoints{font-size:13px;line-height:1.7;padding:0 0 12px;overflow-wrap:anywhere}';
+      document.head.appendChild(style);
+    }
+    var mask = ce('div', 'lec-smask'); mask.id = 'lecCandMask';
+    var sheet = ce('div', 'lec-ssheet lec-ssheet-wide lec-evidence');
+    var h = '<div class="lec-shead"><b>讲义依据 · ' + (EVIDENCE_MODE === 'lex' ? '按字面匹配排序' : '按本地语义相似度排序') + '</b><button class="lec-sx" data-ev="close" aria-label="关闭">×</button></div><div class="lec-sbody">';
+    CAND2.forEach(function (c, i) {
+      var f = fileOf(c.src) || {};
+      h += '<button class="lec-crow' + (i === CAND_I ? ' on' : '') + '" data-ev="go" data-i="' + i + '"><em>' + (i + 1) + '</em><div><b>' + evidenceEsc(f.f || c.src) + ' · 第 ' + localPage(f, c.p) + ' 页</b><span>' + evidenceEsc(c.level + (c.point ? ' · ' + c.point : '')) + '</span><span>' + evidenceEsc(c.why) + '</span><blockquote>' + evidenceEsc(c.quote) + '</blockquote></div></button>';
+    });
+    sheet.innerHTML = h + '</div><div class="lec-sfoot">点一条查看对应讲义页；原文来自讲义文字索引，' + (EVIDENCE_MODE === 'lex' ? '匹配由本地字面检索给出' : '相似度由本地向量模型（' + ((VEC && VEC.model) || VEC_MODEL) + '）计算，不联网') + '</div>';
+    mask.appendChild(sheet);
+    mask.addEventListener('click', function (ev) {
+      if (ev.target === mask) return closeCands();
+      var b = ev.target.closest('[data-ev]'); if (!b) return;
+      if (b.getAttribute('data-ev') === 'close') return closeCands();
+      var i = Number(b.getAttribute('data-i')), c = CAND2[i]; if (!c) return;
+      CAND_I = i; closeCands(); jumpToSrc(c.src, c.p, c.level + (c.point ? ' · ' + c.point : '') + ' · ' + c.why);
+    });
+    document.body.appendChild(mask);
+    window.__closeLecCands = function () { if (mask.parentNode) mask.parentNode.removeChild(mask); };
+  }
+
   function locate(force) {
+    ++EVIDENCE_RUN;
     var bd = getBind();
     if (bd && fileOf(bd.src)) {
       if (!force) {
@@ -1973,32 +2291,7 @@
     }
     var q = questionText();
     if (normText(q).length < 8) { toast('这题文字太少，没法定位'); return; }
-    var lk = LOCKEY(), lc = LOC_CACHE[lk], sig = scopeSig();
-    if (!force && lc && lc.sig === sig && lc.list && lc.list.length && (Date.now() - lc.ts) < 600000) {
-      if (applyCands(lc.list, lc.tag)) {
-        if (el.meta) el.meta.textContent = (el.meta.textContent || '') + ' · 10 分钟内同题缓存';
-        return;
-      }
-    }
-    if (SCOPE.mode === 'file') return fileLocate(q);
-    var tag = (SCOPE.mode === 'subj') ? ('📚 ' + (SCOPE.subj || '这一科')) : '📚 多份检索';
-    if (el.meta) el.meta.textContent = '正在多份讲义里一起找这一页…';
-    /* 首选：多份 PDF 一起检索（知识库命中的每一份 + 当前位置），按相似度排 */
-    withTimeout(multiLocate(q, QP.opts), 45000).then(function (list) {
-      if (list && list.length) { applyCands(list, tag); return null; }
-      if (el.meta) el.meta.textContent = '正在用「AI 解析」的资料检索找这一页…';
-      /* 退路：和 AI 解析共用同一套资料检索（kb.js）→ 在这份 PDF 里逐页排序 */
-      return withTimeout(kbLocate(q), 25000).then(function (fd) {
-        if (!fd) { legacyLocate(q); return null; }
-        if (el.meta) el.meta.textContent = '已定到《' + fd.name.slice(0, 20) + '》，正在这份里逐页比对…';
-        return withTimeout(embedRank(fd.src, q), 14000).then(function (l2) {
-          l2 = l2 || [];
-          if (!l2.length) { jumpToSrc(fd.src, fd.p, '📚 资料检索：' + fd.name.slice(0, 20) + ' 第 ' + fd.p + ' 页'); return null; }
-          applyCands(l2.map(function (x) { return { src: x.src || fd.src, p: x.p, score: x.score }; }), '📚 资料检索');
-          return null;
-        });
-      });
-    }).catch(function () { legacyLocate(q); });
+    return locateEvidence(q, force);
   }
   /* 旧链路：当前科目关键词 → 向量/聊天选页 → 关键词第一页 */
   function legacyLocate(q) {
@@ -2056,6 +2349,7 @@
   }
   /* 候选页列表：按相关度从小到大排，点一条直接跳 */
   function openCands() {
+    if (CAND2.length && CAND2[0].evidenceMode) return openEvidenceCands();
     closeCands();
     if (!CAND2.length) { toast('还没有候选：先点「🔍 定位到这题」'); return; }
     var mask = ce('div', 'lec-smask'); mask.id = 'lecCandMask';
@@ -2203,6 +2497,7 @@
   var NOTE_LAST = null;        /* 上一次生成的汇总笔记（「‹ 返回汇总」用；未生成前为 null） */
   var REOPEN_ON_CLOSE = false;
   function close() {
+    ++EVIDENCE_RUN; closeCands();
     unzoom();
     if (el.mask) el.mask.classList.remove('on');
     if (el.sheet) el.sheet.classList.remove('on');
@@ -3145,7 +3440,7 @@
         : (ov && ov.ready
           ? '<button class="lec-nsum2 lec-ovgo" data-web="start">▶ 开始生成</button>'
           : '<button class="lec-nsum2" data-web="gen">' + (st.ov ? ('↻ 重新生成' + ((st.mode === 'chapter' || st.mode === 'full') ? '整篇' : '')) : '✨ 生成') + '</button>'))
-      + '<button class="lec-nsave" data-web="saveov">💾 存成笔记</button></div></div>';
+      + '</div></div>';
     if (OV_MIN) mask.style.display = 'none';
     document.body.appendChild(mask);
     if (OV_MIN) ovChip(st);
@@ -3825,7 +4120,7 @@
       + '<div class="lec-sbody">' + reuseHtml(note) + sumHtml(note) + noteHtml(note) + '</div>'
       + '<div class="lec-sfoot"><span>' + Object.keys(note.items.reduce(function (o, x) { o[x.src] = 1; return o; }, {})).length + ' 份讲义 / ' + note.items.length + ' 句</span>'
       + '<button class="lec-nsum2" data-web="ov">🧩 知识点总览</button>'
-      + '<button class="lec-nsave" data-web="save">💾 存成笔记</button></div></div>';
+      + '</div></div>';
     document.body.appendChild(mask);
     var ub = mask.querySelector('.lec-nsum2');
     if (ub && ub.getAttribute('data-web') === 'ov') ub.addEventListener('click', function (ev) {
@@ -3995,7 +4290,7 @@
   setTimeout(function () { try { ovWarm(); } catch (e) {} }, 1800);
 
 
-window.LECTURE = { fileOfName: fileOfName, overviewAsk: overviewAsk, kbMulti: kbMulti, askKeys: askKeys, collectSources: collectSources, open: open, close: close, load: loadIndex, locate: locate, search: function (q) { return TXT ? searchIn(TXT, q) : []; }, text: loadText, textSubj: loadTextSubj,
+window.LECTURE = { fileOfName: fileOfName, overviewAsk: overviewAsk, kbMulti: kbMulti, vec: loadVecIndex, embedQ: embedQuery, sem: semanticLocate, askKeys: askKeys, collectSources: collectSources, open: open, close: close, load: loadIndex, locate: locate, search: function (q) { return TXT ? searchIn(TXT, q) : []; }, text: loadText, textSubj: loadTextSubj,
     bind: putBind, unbind: delBind, bound: getBind, binds: function () { return bindAll(); },
     openHit: openHit, openKey: openKey,
     find: function (q) { if (el.find) el.find.value = q || ''; doFind(); }, state: function () { return { src: CUR.src, p: CUR.p, files: (FILES || []).length }; },
