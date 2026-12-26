@@ -709,7 +709,6 @@
       + '<button class="btn tiny" id="chatStop" style="display:none">停止</button>'
       + '<button class="ch-send" id="chatSend" title="发送（Enter）">↑</button>'
       + '</div></div>'
-      + '<div class="small muted chat-hint">Enter 发送，Shift+Enter 换行；文件直接拖到这个卡片上也能加进来；右下角拖动可调高对话区；说「你能做什么」看 AI 能替你操作什么。</div>'
       + '</div>';
   }
 

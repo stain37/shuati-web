@@ -15,16 +15,28 @@ const AI_PRESETS = {
              tip: 'LM Studio → Developer → Start Server，然后把「模型」填成它显示的模型名。' },
   deepseek:{ label: 'DeepSeek 云端 API', base: 'https://api.deepseek.com/v1', model: 'deepseek-flash',
              models: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-flash'],
-             tip: '在 platform.deepseek.com 生成 API Key 填到下面。deepseek-flash 便宜快、够用；deepseek-v4-pro 更强更贵。用云端时，只有命中的资料片段会发出去。' },
+             tip: '' },
   kimi:    { label: 'Kimi / Moonshot 云端', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k',
              models: ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k', 'kimi-latest'],
              tip: '在 platform.moonshot.cn 生成 API Key。' },
   custom:  { label: '自定义（任意 OpenAI 兼容接口）', base: '', model: '', models: [],
              tip: '填类似 https://xxx/v1 的地址；本地服务一般不需要 Key。' }
 };
-const AI_DEF = { preset: 'ollama', base: AI_PRESETS.ollama.base, model: 'qwen2.5:7b', key: '', temp: 0.3, topK: 4, maxChars: 3500, stream: true, sys: '', tmpl: false, expand: true, rerank: true, models: null, tempFix: null, embBase: '' };
+const AI_DEF = { preset: 'ollama', base: AI_PRESETS.ollama.base, model: 'qwen2.5:7b', key: '', temp: 0.3, topK: 6, maxChars: 8000, stream: false, sys: '', tmpl: false, expand: true, rerank: true, models: null, tempFix: null, embBase: '' };
 let AIC = readLS(AI_LS, null) || {};
 Object.keys(AI_DEF).forEach(k => { if (AIC[k] == null) AIC[k] = AI_DEF[k]; });
+/* 检索参数固定为默认值：界面上不显示、也不让改（2026-12-25） */
+AIC.topK = 6; AIC.maxChars = 8000; AIC.stream = false; AIC.expand = true; AIC.rerank = true;
+/* m22184：只开放 DeepSeek（接口地址 / 模型清单固定，界面上只挑模型、填 Key） */
+function aiForceDeepSeek() {
+  const ds = AI_PRESETS.deepseek;
+  AIC.preset = 'deepseek';
+  AIC.base = ds.base;
+  AIC.models = (ds.models || []).slice();
+  if ((ds.models || []).indexOf(AIC.model) < 0) AIC.model = ds.model || (ds.models || [])[0] || '';
+  AIC.embModel = ''; AIC.embBase = '';
+}
+aiForceDeepSeek();
 function aiSave() { writeLS(AI_LS, AIC); }
 function aiCfg() { return AIC; }
 function aiBase(cfg) {
@@ -238,6 +250,7 @@ function aiApplyCfgFile(force) {
   if (c.provider && AI_PRESETS[c.provider]) AIC.preset = c.provider;
   else if (c.provider) AIC.preset = 'custom';
   AIC.cfgAuto = true; AIC.cfgAt = c.at || '';
+  aiForceDeepSeek();
   aiSave();
   if (typeof aiPaintForm === 'function' && route().name === 'kb') aiPaintForm();
   return true;
@@ -2083,7 +2096,7 @@ function aiSaveOut(host) {
               if (ed && typeof renderRich === 'function') {
                 ed.innerHTML = renderRich(key, text);
                 const lb = wrap.querySelector('.lb');
-                if (lb && lb.textContent.indexOf('自定义') < 0) lb.textContent = (lb.textContent || '解析').replace(/：\s*$/, '') + '（自定义）：';
+                if (lb && lb.textContent.indexOf('自定义') < 0) lb.textContent = (lb.textContent || '解析').replace(/：\s*$/, '') + '：';
               }
             } catch (e) {}
             try { wrap.scrollIntoView({ block: 'center' }); } catch (e) {}
@@ -2123,39 +2136,15 @@ function aiCopyFallback(t, done) {
 function aiConfigHtml() {
   const L = [];
   L.push('<div class="card kbcard">');
-  L.push('<div class="kbhead">① AI 服务 <span class="small muted">配置只存在本机浏览器，不会上传</span></div>');
-  L.push('<div class="tools"><span class="tl">服务</span><select class="num" id="aiPreset"></select>');
+  /* m22184：只开放 DeepSeek（接口地址 / 模型清单固定），界面只留：模型 · 测试连接 · API Key · 额外要求 */
+  L.push('<div class="tools" id="aiModelPick"><span class="tl">模型</span><select class="inp grow" id="aiModelSel"></select>');
+  L.push('<span class="small muted" id="aiModelCount"></span>');
   L.push('<button class="btn" id="aiTestBtn">测试连接</button>');
-  L.push('<button class="btn" id="aiDetectBtn" title="自动扫描本机常见的 AI 服务（Ollama 11434 / LM Studio 1234 / 8080 / 8000）">自动检测本机服务</button>');
-  L.push('<button class="btn" id="aiReloadCfg" title="重新读取站点目录里的 AI配置.js（可选，见《使用说明.md》）">重新读取 AI配置.js</button>');
-  L.push('<button class="btn" id="aiWipe" title="清掉这台电脑浏览器里存的那份配置（接口地址 / 模型 / API Key）。站点文件里本来就没有你的 Key。">清空本机配置</button>');
   L.push('<span class="aistate" id="aiState"></span></div>');
-  L.push('<div class="tools"><span class="tl">接口地址</span><input class="num grow" id="aiBase" placeholder="http://127.0.0.1:11434/v1"></div>');
-  L.push('<div class="tools"><span class="tl">模型</span><input class="num grow" id="aiModel" list="aiModelList" placeholder="qwen2.5:7b"><datalist id="aiModelList"></datalist>');
-  L.push('<button class="btn" id="aiGetModels">拉取模型列表</button></div>');
-  L.push('<div class="small muted" id="aiModelHint"></div>');
-  /* 拉到的模型做成一条看得见、点得动的列表（原来只塞进 datalist：得先点一下模型框才弹出来，等于看不见） */
-  L.push('<div id="aiModelPick" style="display:none">'
-    + '<span class="tl">可选的模型</span>'
-    + '<select class="inp" id="aiModelSel"></select>'
-    + '<input class="inp" id="aiModelFilter" placeholder="筛一下（几个字）" title="模型多的时候按关键字筛">'
-    + '<span class="small muted ai-model-hint" id="aiModelCount"></span></div>');
-  L.push('<div class="tools"><span class="tl">API Key</span><input class="num grow" id="aiKey" type="password" placeholder="本地模型留空就行"><button class="btn" id="aiKeyShow">显示</button></div>');
-  L.push('<div class="tools"><span class="tl">温度</span><input class="num" id="aiTemp" type="number" min="0" max="2" step="0.1" style="width:78px">'
-    + '<span class="small muted" id="aiTempTip"></span>');
-  L.push('<span class="tl" title="每次回答问题，从知识库里捞几段资料给它当参考。片段本身最长约 560 字；一般 4 段够用，想让 AI 多做对比就 5~6 段。">检索片段数</span><input class="num" id="aiTopK" type="number" min="0" max="12" step="1" style="width:78px">');
-  L.push('<span class="tl" title="这些参考资料加起来最多送给模型多少字。要跟上面的片段数配套：片段数 × 620 字以内才不会被截断。">资料上限</span><input class="num" id="aiMaxChars" type="number" min="600" max="20000" step="200" style="width:92px">');
-  L.push('<label class="chk"><input type="checkbox" id="aiStream"> 流式输出</label></div>');
-  L.push('<div class="small muted" id="aiRagTip"></div>');
-  L.push('<div class="row" style="margin-top:6px"><span class="tl" title="填了就启用向量检索（知识库混合检索里的向量票）。要填服务端支持 /embeddings 的模型名，例如 text-embedding-3-small、bge-m3、nomic-embed-text。本机自建的向量服务填 bge-small-zh-v1.5。留空＝只用本地轻量字符向量（不联网、不花钱，但只能补词形相近）。">向量模型</span><input class="txt" id="aiEmbModel" placeholder="留空＝只用本地轻量向量" style="flex:1"></div>');
-  L.push('<div class="row" style="margin-top:6px"><span class="tl" title="只想让向量走本机、聊天还走云端时填这里，例如 http://127.0.0.1:8099（会自动补 /v1）。留空＝和上面的接口地址同一个，API Key 也沿用上面的。">向量接口地址</span><input class="txt" id="aiEmbBase" placeholder="留空＝同上面的接口地址" style="flex:1"></div>');
-  L.push('<div class="tools"><label class="chk"><input type="checkbox" id="aiExpand"> 检索前让模型把题目扩写成几组检索词</label>'
-    + '<label class="chk"><input type="checkbox" id="aiRerank"> 让模型给捞回来的段落重排</label></div>');
-  L.push('<div class="small muted" id="aiSearchTip"></div>');
+  L.push('<input type="hidden" id="aiModel" list="aiModelList"><datalist id="aiModelList"></datalist>');
+  L.push('<input type="hidden" id="aiModelFilter">');
+  L.push('<div class="tools"><span class="tl">API Key</span><input class="num grow" id="aiKey" type="password" placeholder="DeepSeek 的 API Key"><button class="btn" id="aiKeyShow">显示</button></div>');
   L.push('<div class="tools"><span class="tl">额外要求（可选）</span><input class="num grow" id="aiSys" placeholder="例如：只讲 B 为什么错 / 用表格对比四个选项 / 200 字内"></div>');
-  L.push('<div class="tools"><label class="chk"><input type="checkbox" id="aiTmpl"> 套用「答案 / 为什么 / 其它选项 / 易错点」模板</label><span class="small muted">不勾就完全按你的要求写，不套任何固定格式</span></div>');
-  L.push('<div class="small muted" id="aiTip"></div>');
-  L.push('<div class="small" id="aiCfgNote"></div>');
   L.push('</div>');
   return L.join('');
 }
@@ -2198,9 +2187,7 @@ function aiPaintModelPick(ids) {
     : '<option value="">（没有匹配的）</option>';
   if (list.length && !list.some(i => i === AIC.model)) sel.value = list[0];
   const cnt = $('aiModelCount');
-  if (cnt) cnt.textContent = '共 ' + ids.length + ' 个'
-    + (f ? '，筛出 ' + list.length + ' 个' : '')
-    + '（点一下就换成它' + (AIC.model ? '；现在是 ' + AIC.model : '') + '）';
+  if (cnt) cnt.textContent = '';
 }
 function aiReadForm() {
   const v = id => { const el = $(id); return el ? el.value : undefined; };
@@ -2280,7 +2267,7 @@ function aiPaintForm() {
     } else if (window.__AICFG__) {
       $('aiCfgNote').innerHTML = '<span class="muted">AI配置.js 在，但你手改过配置，当前用手填的；点「重新读取 AI配置.js」可以再切回去。</span>';
     } else {
-      $('aiCfgNote').innerHTML = '<span class="muted">想省事：用上面①里的「服务」下拉选一个（DeepSeek / Kimi），把 API Key 粘进去，点「测试连接」就行 —— 配置只存在这台电脑的浏览器里。也可以照《使用说明.md》把 <code>AI配置.示例.js</code> 改名成 <code>AI配置.js</code> 预置好；装了 Chatbox 的话双击 <code>从Chatbox导入.bat</code> 也能自动填。</span>';
+      $('aiCfgNote').innerHTML = '';
     }
   }
 }
@@ -2341,7 +2328,7 @@ function aiBindConfig() {
     try {
       const ids = await aiModels();
       aiFillModels(ids);
-      if (st) { st.textContent = '拿到 ' + ids.length + ' 个模型，在下面「可选的模型」里挑一个'; st.className = 'aistate ok'; }
+      if (st) { st.textContent = '✓'; st.className = 'aistate ok'; }
     } catch (e) {
       const c = aiErrInfo(e);
       if (st) { st.textContent = c.msg + '　' + c.hint; st.className = 'aistate bad'; }
@@ -2353,7 +2340,7 @@ function aiBindConfig() {
    只切 display、不调 render()：切标签不丢已经填进表单的配置，也不会整页闪一下。
    当前标签只记在内存里（刷新回到①），不写 localStorage，免得云同步多带没用的东西。 */
 let KB_TAB = 'cfg';
-const KB_TABS = [['cfg', '① AI 服务'], ['kb', '② 知识库'], ['try', '③ 试检索'], ['help', '④ 怎么用']];
+const KB_TABS = [['cfg', 'AI 服务']];
 function kbPanId(k) { return 'kbPan' + k.charAt(0).toUpperCase() + k.slice(1); }
 function kbTabsHtml() {
   return '<div class="kbtabs" id="kbTabs" role="tablist">' + KB_TABS.map(t =>
@@ -2361,14 +2348,7 @@ function kbTabsHtml() {
     + (KB_TAB === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
 }
 function kbPanelsHtml() {
-  const L = [];
-  L.push('<div class="kbpanel" id="kbPanCfg">' + aiConfigHtml() + '</div>');
-  L.push('<div class="kbpanel" id="kbPanKb">'
-    + (typeof kbLibHtml === 'function' ? kbLibHtml() : (typeof kbSectionHtml === 'function' ? kbSectionHtml() : ''))
-    + '</div>');
-  L.push('<div class="kbpanel" id="kbPanTry">' + (typeof kbTryHtml === 'function' ? kbTryHtml() : '') + '</div>');
-  L.push('<div class="kbpanel" id="kbPanHelp">' + aiHelpHtml() + '</div>');
-  return L.join('');
+  return '<div class="kbpanel" id="kbPanCfg">' + aiConfigHtml() + '</div>';
 }
 function kbTabPaint() {
   KB_TABS.forEach(t => {
@@ -2396,7 +2376,7 @@ function renderKb() {
   /* 知识库列表要等 知识库.js 挂上才有内容：懒加载，加载完再重画一次 */
   if (typeof kbEnsureFilesLoaded === 'function') kbEnsureFilesLoaded().then(r => { if (r && r.added) { try { render(); } catch (e) {} } });
   if (typeof aiIngestCfg === 'function') aiIngestCfg();
-  $('view').innerHTML = '<h2 class="sec">AI 与知识库</h2>' + kbTabsHtml() + kbPanelsHtml();
+  $('view').innerHTML = '<h2 class="sec">AI 服务</h2>' + kbPanelsHtml();
   aiPaintForm();
   aiBindConfig();
   if (typeof kbBind === 'function') kbBind($('view'));
