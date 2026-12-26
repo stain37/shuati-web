@@ -729,15 +729,10 @@
     var card = el('div', 'card');
     card.id = 'bfFolderCard';
     card.innerHTML = '<div class="name" style="font-weight:700;margin-bottom:6px">批量导入：整个文件夹的题库</div>'
-      + '<div class="small muted" style="margin-bottom:10px">把<b>整个大文件夹</b>选进来，里面所有 <code>.json</code> / <code>.txt</code> 题库会一次导完，'
-      + '<b>目录完全照资源管理器的层级建</b>：<code>天天师兄课后巩固-分章题库/内科学/第一章.json</code> → 顶层目录「天天师兄课后巩固-分章题库」› 子目录「内科学」› 题库。'
-      + '导入前会先给你看「将建成哪些目录、各放几个题库」，确认了再导。</div>'
       + '<div class="row-inline">'
       + '<button class="btn primary" id="bfPickFolder">选择文件夹…</button>'
       + '</div>'
-      + '<div class="small muted" style="margin-top:8px">也可以直接把文件夹拖到网页上（任何页面都行）。'
-      + '要的就是文件夹层级，所以请选 / 拖<b>整个文件夹</b>——单独几个 .json 拖进网页会按普通导入处理，批量导入只认文件夹。'
-      + '<span id="bfLastBatch">' + E(statusText()) + '</span></div>';
+      + '<div class="small muted" style="margin-top:8px"><span id="bfLastBatch">' + E(statusText()) + '</span></div>';
     view.insertBefore(card, anchor);
     var b1 = card.querySelector('#bfPickFolder');
     if (b1) b1.onclick = function () { pickFolder().then(function (res) { if (res) renderPreview(res); }); };
