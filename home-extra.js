@@ -40,7 +40,7 @@
     }).join('');
     var todayN = ds[ds.length - 1].n;
     var pill = todayN ? '<u class="hm30-pill ok">今天已练 ' + todayN + ' 题</u>' : '<u class="hm30-pill">今天还没练</u>';
-    return '<div class="hm30-hd"><div><b>最近 30 天</b><span class="hm30-sub">共 ' + total + ' 题 · 活跃 ' + active + ' 天</span></div>' + pill + '</div>'
+    return '<div class="hm30-hd"><div><b>最近 30 天</b></div>' + pill + '</div>'
       + '<div class="hm30-bars" role="img" aria-label="最近 30 天每天做题数">' + bars + '</div>'
       + '<div class="hm30-ax"><span>30 天前</span><span>今天</span></div>';
   }
@@ -97,8 +97,7 @@
       { id: 'review', sys: 1, subject: '复习', title: '每日复习', meta: rv ? rv + ' 道到期' : '今天没有到期', href: '#/wrong', ico: '🔁', estimate: rv ? Math.min(30, rv * 2) : 0, autoDone: rv === 0, subs: [] },
       { id: 'cards', sys: 1, subject: '考点卡', title: '背考点卡', meta: cd ? cd + ' 张待背' : '都背完了', href: '#/cards', ico: '🃏', estimate: cdc(cd), autoDone: cd === 0, subs: csubs },
       { id: 'redo', sys: 1, subject: '错题', title: '错题重做 20 题', meta: '只看做错过的，答对就订正', href: '#/wrong', ico: '📕', estimate: 12, autoDone: false, subs: [] },
-      { id: 'rand', subject: '套卷', title: '随机 30 题', meta: '抽一遍当热身', href: '#/bank', ico: '🎲', estimate: 15, autoDone: false, subs: [] },
-      { id: 'notes', subject: '笔记', title: '复习知识点笔记', meta: '把标记过的笔记过一遍', href: '#/notes', ico: '📒', estimate: 10, autoDone: false, subs: [] }
+      { id: 'rand', subject: '套卷', title: '随机 30 题', meta: '抽一遍当热身', href: '#/bank', ico: '🎲', estimate: 15, autoDone: false, subs: [] }
     ].concat(customTasks().map(function (c) {
       return { id: c.id, subject: c.subject || '自定义', title: c.title, meta: c.meta || '自己加的', href: c.href || '', ico: c.ico || '📌', estimate: c.min || 0, autoDone: false, subs: [], custom: 1, recipe: c.recipe || null, steps: c.steps || null };
     })).filter(function (t) { return !hiddenIds().length || hiddenIds().indexOf(t.id) < 0; });
@@ -403,7 +402,7 @@
       + '<button type="button" data-h="" class="on">不跳转</button>'
       + '<button type="button" data-h="#/wrong">错题本</button>'
       + '<button type="button" data-h="#/cards">考点卡</button>'
-      + '<button type="button" data-h="#/notes">笔记</button></div>'
+      + '</div>'
       + '<div class="bd-sh-lb">宏（可选）</div>'
       + '<div class="bd-sh-rows"><button type="button" class="bd-rec-start">● 录制一段操作</button>'
       + '<span class="bd-rec-info">' + (DRAFT ? ('已录 ' + DRAFT.length + ' 步') : '') + '</span></div>'
